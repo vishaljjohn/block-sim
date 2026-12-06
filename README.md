@@ -164,3 +164,7 @@ BASE_URL=https://www.vishaljohn.com/block-sim/ npx playwright test
 
 ### Local-only tests with private PDFs
 Put PDFs in `/private-test` (git-ignored, never committed) and run `npm run private-test`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
