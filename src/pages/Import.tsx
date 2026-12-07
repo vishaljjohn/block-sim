@@ -7,6 +7,7 @@ import { H1, H2 } from '../ui/Shell';
 import { FolderPicker } from '../ui/FolderPicker';
 import { FolderImport } from './FolderImport';
 import { blocksToPdf, countInlineAnswers, countQuestions, docxToBlocks, textToBlocks, type Block } from '../lib/textExam';
+import { NumberInput } from '../ui/NumberInput';
 
 export function ImportPage() {
   const [mode, setMode] = useState<'one' | 'folder'>(() => (window.location.hash.includes('folder=1') ? 'folder' : 'one'));
@@ -236,13 +237,13 @@ export function ImportPage() {
             </label>
             <label className="choice flex-wrap items-center">
               <input type="radio" name="layout" checked={layout === 'fixed'} onChange={() => setLayout('fixed')} data-testid="layout-fixed" /> <span><b>Fixed</b>: exactly</span>
-              <input className="field mx-1 w-14" type="number" min={1} max={20} value={per} onChange={(e) => { setPer(Math.max(1, parseInt(e.target.value, 10) || 1)); setLayout('fixed'); }} data-testid="per-question" aria-label="Pages per question" />
+              <NumberInput className="field mx-1 w-14" min={1} max={20} value={per} onValue={(n) => { setPer(Math.max(1, n)); setLayout('fixed'); }} data-testid="per-question" aria-label="Pages per question" />
               page(s) per question
             </label>
             <div className="flex flex-wrap gap-4 pl-5 pt-1">
               <label>
                 First question page
-                <input className="field ml-1 w-16" type="number" min={1} max={pageCount} value={start} onChange={(e) => setStart(Math.max(1, parseInt(e.target.value, 10) || 1))} data-testid="start-page" />
+                <NumberInput className="field ml-1 w-16" min={1} max={pageCount} value={start} onValue={(n) => setStart(Math.max(1, n))} data-testid="start-page" />
               </label>
               <label>
                 Pages to skip

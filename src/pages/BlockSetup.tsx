@@ -8,6 +8,7 @@ import { saveAttempt } from '../lib/store';
 import { fmtDuration } from '../lib/timer';
 import { go, useLive } from '../ui/hooks';
 import { H1, H2 } from '../ui/Shell';
+import { NumberInput } from '../ui/NumberInput';
 
 type Sel = 'all' | 'range' | 'random' | 'missed' | 'marked';
 type Preset = 'standard' | 'shelf' | 'custom';
@@ -123,13 +124,13 @@ export function BlockSetup({ examId, preset: pick, bank }: { examId: string | nu
             {R('all', 'sel-all', <>All {exam!.questions.length} questions</>)}
             {R('range', 'sel-range', <>
               Range: from
-              <input className="field mx-1 w-16" type="number" min={1} max={exam!.questions.length} value={from} onChange={(e) => { setFrom(parseInt(e.target.value, 10) || 1); setSel('range'); }} data-testid="range-from" />
+              <NumberInput className="field mx-1 w-16" min={1} max={exam!.questions.length} value={from} onValue={(n) => { setFrom(n); setSel('range'); }} data-testid="range-from" />
               to
-              <input className="field mx-1 w-16" type="number" min={1} max={exam!.questions.length} value={to} onChange={(e) => { setTo(parseInt(e.target.value, 10) || 1); setSel('range'); }} data-testid="range-to" />
+              <NumberInput className="field mx-1 w-16" min={1} max={exam!.questions.length} value={to} onValue={(n) => { setTo(n); setSel('range'); }} data-testid="range-to" />
             </>)}
             {R('random', 'sel-random', <>
               Random
-              <input className="field mx-1 w-16" type="number" min={1} max={exam!.questions.length} value={randomN} onChange={(e) => { setRandomN(Math.max(1, parseInt(e.target.value, 10) || 1)); setSel('random'); }} data-testid="random-n" />
+              <NumberInput className="field mx-1 w-16" min={1} max={exam!.questions.length} value={randomN} onValue={(n) => { setRandomN(Math.max(1, n)); setSel('random'); }} data-testid="random-n" />
               questions
             </>)}
             {R('missed', 'sel-missed', <>Missed only ({exam!.questions.filter((q) => missedIds.has(q.id)).length})</>)}
@@ -158,9 +159,9 @@ export function BlockSetup({ examId, preset: pick, bank }: { examId: string | nu
       <H2>Length and timing</H2>
       <div className="space-y-2 text-sm">
         <label className="choice flex-wrap items-center"><input type="radio" name="preset" checked={preset === 'custom'} onChange={() => setPreset('custom')} data-testid="preset-custom" /> <span><b>Custom</b>:</span>
-          <input className="field mx-1 w-16" type="number" min={10} max={3600} value={secPerQ} disabled={!timed} onChange={(e) => { setSecPerQ(Math.max(5, parseInt(e.target.value, 10) || DEFAULT_SEC_PER_Q)); setPreset('custom'); }} data-testid="sec-per-q" aria-label="Seconds per question" />
+          <NumberInput className="field mx-1 w-16" min={10} max={3600} value={secPerQ} disabled={!timed} onValue={(n) => { setSecPerQ(Math.max(5, n)); setPreset('custom'); }} data-testid="sec-per-q" aria-label="Seconds per question" />
           seconds per question, in
-          <input className="field mx-1 w-14" type="number" min={1} max={20} value={blocks} onChange={(e) => { setBlocks(Math.max(1, parseInt(e.target.value, 10) || 1)); setPreset('custom'); }} data-testid="block-count" aria-label="Number of blocks" />
+          <NumberInput className="field mx-1 w-14" min={1} max={20} value={blocks} onValue={(n) => { setBlocks(Math.max(1, n)); setPreset('custom'); }} data-testid="block-count" aria-label="Number of blocks" />
           block(s)
         </label>
         <label className="choice items-center"><input type="radio" name="preset" checked={preset === 'standard'} onChange={() => setPreset('standard')} data-testid="preset-standard" /> <span><b>40 questions / 60 minutes</b> (one block)</span></label>

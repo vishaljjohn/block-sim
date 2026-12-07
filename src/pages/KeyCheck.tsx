@@ -11,6 +11,7 @@ import { go, useLive, useRoute } from '../ui/hooks';
 import { H1 } from '../ui/Shell';
 import { QuestionView } from '../ui/QuestionView';
 import { Modal } from '../ui/panels';
+import { NumberInput } from '../ui/NumberInput';
 
 export function KeyCheck({ examId }: { examId: string }) {
   const [exam, setExam] = useState<Exam | null>(null);
@@ -154,7 +155,7 @@ export function KeyCheck({ examId }: { examId: string }) {
                       <input className="field w-12 text-center font-bold uppercase" maxLength={1} value={x.answer} aria-label={`Answer for question ${x.number}`} data-testid={`key-answer-${x.number}`} onChange={(e) => patchQ(i, { answer: e.target.value.replace(/[^A-Za-z]/g, '').toUpperCase(), keyConfidence: 1 })} />
                     </td>
                     <td className="td">
-                      <input className="field w-12" type="number" min={2} max={26} value={x.choiceCount} aria-label={`Number of choices for question ${x.number}`} onChange={(e) => patchQ(i, { choiceCount: Math.max(2, Math.min(26, parseInt(e.target.value, 10) || 5)) })} />
+                      <NumberInput className="field w-12" min={2} max={26} value={x.choiceCount} aria-label={`Number of choices for question ${x.number}`} onValue={(n) => patchQ(i, { choiceCount: Math.max(2, Math.min(26, n)) })} />
                     </td>
                     <td className="td">
                       {x.segments.some((s) => s.rect) ? (
