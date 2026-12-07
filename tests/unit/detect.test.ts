@@ -348,3 +348,62 @@ describe('radio circles from pixels', () => {
     expect(res[1]).toBeNull();
   });
 });
+
+describe('two-part items', () => {
+  it('a number printed again on the next page does not move the start of that question', () => {
+    const p1 = words([[0.05, 0.1, '1. A made-up stem for question one?'], [0.06, 0.15, 'A) Yes'], [0.06, 0.18, 'B) No']]);
+    const p2 = words([[0.05, 0.1, '2. Item 1 of 2 which invented test is next?'], [0.06, 0.15, 'A) One'], [0.06, 0.18, 'B) Two']]);
+    const p3 = words([[0.05, 0.1, '2. Item 1 of 2 which invented test is next?'], [0.06, 0.15, 'A) One'], [0.06, 0.18, 'B) Two'], [0.05, 0.4, '3. Item 2 of 2 which invented drug is next?'], [0.06, 0.45, 'A) Alpha'], [0.06, 0.48, 'B) Beta']]);
+    const lay = detectLayout([pageLines(1, p1), pageLines(2, p2), pageLines(3, p3)]);
+    expect(lay.questions.map((q) => `${q.number}:${q.segments.map((s) => s.page).join('+')}`)).toEqual(['1:1', '2:2+3', '3:3']);
+  });
+  it('a mark read in front of the number ("1 2. Item 1 of 2") still starts the question', () => {
+    const p1 = words([[0.05, 0.1, '1. A made-up stem for question one?'], [0.06, 0.15, 'A) Yes'], [0.06, 0.18, 'B) No']]);
+    const p2 = words([[0.05, 0.1, '1 2. Item 1 of 2'], [0.05, 0.13, 'Which invented test is next?'], [0.06, 0.18, 'A) One'], [0.06, 0.21, 'B) Two']]);
+    const lay = detectLayout([pageLines(1, p1), pageLines(2, p2)]);
+    expect(lay.questions.map((q) => `${q.number}:${q.segments.map((s) => s.page).join('+')}`)).toEqual(['1:1', '2:2']);
+  });
+  it('a first part whose number was lost starts at its choices when the last page of the set shows both numbers', () => {
+    const p1 = words([[0.05, 0.1, '1. A made-up stem for question one?'], [0.06, 0.15, 'A) Yes'], [0.06, 0.18, 'B) No'], [0.06, 0.21, 'C) Maybe']]);
+    const p2 = words([[0.05, 0.1, 'An invented shared case about a made-up person.'], [0.06, 0.15, 'A) One'], [0.06, 0.18, 'B) Two'], [0.06, 0.21, 'C) Three']]);
+    const p3 = words([[0.05, 0.1, '2. Item 1 of 2 which invented test is next?'], [0.06, 0.15, 'A) One'], [0.06, 0.18, 'B) Two'], [0.06, 0.21, 'C) Three'], [0.05, 0.4, '3. Item 2 of 2 which invented drug is next?'], [0.06, 0.45, 'A) Alpha'], [0.06, 0.48, 'B) Beta'], [0.06, 0.51, 'C) Gamma']]);
+    const lay = detectLayout([pageLines(1, p1), pageLines(2, p2), pageLines(3, p3)]);
+    expect(lay.questions.map((q) => `${q.number}:${q.segments.map((s) => s.page).join('+')}`)).toEqual(['1:1', '2:2+3', '3:3']);
+  });
+});
+
+describe('radio circles', () => {
+  it('a circle unlike the rest gets the usual size, in the same column', () => {
+    const ws = words([[0.05, 0.1, '1. A made-up stem for this question?'], [0.06, 0.2, 'A) One'], [0.06, 0.24, 'B) Two'], [0.06, 0.28, 'C) Three']]);
+    const radios = [0.2, 0.24, 0.28].map((y, k) => ({ x: k === 1 ? 0.03 : 0.04, y: y + 0.002, w: k === 1 ? 0.03 : 0.012, h: k === 1 ? 0.03 : 0.016 }));
+    const d = detectChoices(pageLines(1, ws).lines, 1, null, ws, radios);
+    const b = d.choices[1].radio!;
+    expect(b.w).toBeCloseTo(0.012);
+    expect(b.h).toBeCloseTo(0.016);
+    expect(b.x + b.w / 2).toBeCloseTo(0.046);
+  });
+});
+
+describe('last choice label lost to OCR', () => {
+  const stem: [number, number, string][] = [[0.05, 0.1, '1. A made-up stem for this question?']];
+  it('a line one step below the last choice, under the choice text, is the next choice', () => {
+    const ws = words([...stem, [0.06, 0.2, 'A) One'], [0.06, 0.24, 'B) Two'], [0.06, 0.28, 'C) Three'], [0.06, 0.32, 'D) Four'], [0.075, 0.36, 'Five made up']]);
+    const d = detectChoices(pageLines(1, ws).lines, 1, null, ws);
+    expect(d.choices.map((c) => c.letter).join('')).toBe('ABCDE');
+    expect(d.texts[4].text).toBe('Five made up');
+  });
+  it('a radio read as a label in front of the real one', () => {
+    const ws = words([...stem, [0.06, 0.2, 'A) One'], [0.06, 0.24, 'B) Two'], [0.06, 0.28, 'C) Three'], [0.05, 0.32, 'J) D) Four']]);
+    const d = detectChoices(pageLines(1, ws).lines, 1, null, ws);
+    expect(d.texts.map((t) => t.text)).toEqual(['One', 'Two', 'Three', 'Four']);
+  });
+  it('the first label lost and the last read with its radio ("(OE)")', () => {
+    const ws = words([...stem, [0.075, 0.2, 'One made up'], [0.06, 0.24, 'B) Two'], [0.06, 0.28, 'C) Three'], [0.06, 0.32, 'D) Four'], [0.045, 0.36, '(OE) Five']]);
+    const d = detectChoices(pageLines(1, ws).lines, 1, null, ws);
+    expect(d.texts.map((t) => `${t.letter}:${t.text}`)).toEqual(['A:One made up', 'B:Two', 'C:Three', 'D:Four', 'E:Five']);
+  });
+  it('text further down the page is not a choice', () => {
+    const ws = words([...stem, [0.06, 0.2, 'A) One'], [0.06, 0.24, 'B) Two'], [0.06, 0.28, 'C) Three'], [0.05, 0.45, 'An invented note far below']]);
+    expect(detectChoices(pageLines(1, ws).lines, 1, null, ws).choices.length).toBe(3);
+  });
+});

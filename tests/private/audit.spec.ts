@@ -31,14 +31,14 @@ function pairs(): Pair[] {
 const shot = (page: Page, file: string) => page.screenshot({ path: file, type: 'jpeg', quality: 70 });
 
 async function dumpExam(page: Page) {
-  return page.evaluate(async () => {
+  return page.evaluate(async (withWords) => {
     const db: IDBDatabase = await new Promise((res, rej) => { const r = indexedDB.open('blocksim'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     const all = <T,>(s: string): Promise<T[]> => new Promise((res) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => res(r.result as T[]); });
     const e = (await all<any>('exams')).find((x) => !x.isDemo);
     const pages = (await all<any>('pages')).filter((x) => x.examId === e.id).sort((a, b) => a.page - b.page);
     db.close();
-    return { exam: e, pages: pages.map((p) => ({ page: p.page, source: p.source, conf: p.conf, autoCrop: p.autoCrop, ink: p.ink, radios: p.radios, nWords: p.words.length })) };
-  });
+    return { exam: e, pages: pages.map((p) => ({ page: p.page, source: p.source, conf: p.conf, autoCrop: p.autoCrop, ink: p.ink, radios: p.radios, nWords: p.words.length, words: withWords ? p.words : undefined })) };
+  }, !!process.env.WORDS);
 }
 
 test.skip(!process.env.AUDIT, 'local only');
@@ -59,6 +59,7 @@ for (const p of pairs()) {
       localStorage.clear();
       for (const n of ['blocksim', 'blocksim-beta']) await new Promise((r) => { const q = indexedDB.deleteDatabase(n); q.onsuccess = q.onerror = () => r(null); });
     });
+    if (process.env.KEYDUMP) await page.evaluate(() => localStorage.setItem('blocksim:debug', '1'));
     await page.goto('./#/import');
     await page.getByTestId('question-file').setInputFiles(p.q);
     await expect(page.getByTestId('pdf-info')).toBeVisible({ timeout: 120_000 });
@@ -74,6 +75,8 @@ for (const p of pairs()) {
     // let the background reading (pictures, radios) finish before taking the dump
     await page.waitForTimeout(3000);
     const dump = await dumpExam(page);
+    if (process.env.KEYDUMP) fs.writeFileSync(path.join(dir, 'keypages.json'), JSON.stringify(await page.evaluate(() => (globalThis as any).__keyPages ?? null)));
+    if (process.env.KEYDUMP === 'only') { fs.writeFileSync(path.join(dir, 'exam.json'), JSON.stringify(dump)); return; }
     fs.writeFileSync(path.join(dir, 'exam.json'), JSON.stringify(dump));
     const qs: any[] = dump.exam.questions;
 

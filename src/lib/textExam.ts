@@ -56,6 +56,8 @@ export function normalizeQuestionText(text: string): string {
   let inQ = false;
   let sawChoices = false;
   let answered = false;
+  // a header with no text ("### Question 1"): the stem on the next line joins it
+  let joinNext = false;
   const flushKey = () => {
     if (inQ && !answered && endKey.has(n)) out.push(`Answer: ${endKey.get(n)}`);
   };
@@ -63,10 +65,18 @@ export function normalizeQuestionText(text: string): string {
     const raw = lines[i];
     const line = raw.trim();
     if (!line || /^[-*_=]{3,}$/.test(line)) {
+      if (joinNext) continue;
       out.push('');
       continue;
     }
     let m: RegExpExecArray | null;
+    if (joinNext) {
+      joinNext = false;
+      if (!MD_CHOICE.exec(line) && !MD_ANSWER.exec(line)) {
+        out[out.length - 1] += ' ' + stripMd(line).trim();
+        continue;
+      }
+    }
     // a numbered question (the next number in order), or "Question:" / "Question 3" headers
     if ((m = MD_Q.exec(line)) && Number(m[1]) === n + 1) {
       flushKey();
@@ -74,6 +84,7 @@ export function normalizeQuestionText(text: string): string {
       inQ = true;
       sawChoices = answered = false;
       out.push(`${n}. ${stripMd(m[2] ?? '').trim()}`.trimEnd());
+      joinNext = !stripMd(m[2] ?? '').trim();
       continue;
     }
     if ((m = MD_Q_WORD.exec(line)) && (!m[1] || Number(m[1]) === n + 1) && (m[1] || /^\s*(?:#{1,6}\s*)?(?:[*_]{1,3})?\s*question\s*#?\s*\d*\s*[:.\-–—]/i.test(line))) {
@@ -82,6 +93,7 @@ export function normalizeQuestionText(text: string): string {
       inQ = true;
       sawChoices = answered = false;
       out.push(`${n}. ${stripMd(m[2] ?? '').trim()}`.trimEnd());
+      joinNext = !stripMd(m[2] ?? '').trim();
       continue;
     }
     if (inQ && (m = MD_ANSWER.exec(line)) && (sawChoices || /answer/i.test(line))) {

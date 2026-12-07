@@ -65,3 +65,14 @@ describe('repeated choice list: rows text recognition missed, and look-alike hea
     expect(lay.questions[0].segments.map((s) => s.page)).toEqual([1]);
   });
 });
+
+describe('screenshot pages with an "Item N of M" header', () => {
+  it('a captioned picture above the question stays with that question', () => {
+    const p1 = pageLines(1, [...line('Item 1 of 2', 0.05, 0.02), ...line('1. A made-up stem goes here today', 0.05, 0.1), ...line('A) One', 0.05, 0.2), ...line('B) Two', 0.05, 0.23)]);
+    const p2 = pageLines(2, [...line('Item 2 of 2', 0.05, 0.02), w('I', 0.1, 0.1), w('aVR', 0.4, 0.1), ...line('Device: Speed: 25 mm/sec Limb: 10 mm/mV', 0.05, 0.4), ...line('2. Another made-up stem for this', 0.05, 0.5), ...line('A) Yes', 0.05, 0.6), ...line('B) No', 0.05, 0.63)]);
+    const lay = detectLayout([p1, p2]);
+    expect(lay.questions[0].segments.map((s) => s.page)).toEqual([1]);
+    expect(lay.questions[1].segments[0].page).toBe(2);
+    expect(lay.questions[1].segments[0].rect?.y ?? 0).toBeLessThan(0.1);
+  });
+});

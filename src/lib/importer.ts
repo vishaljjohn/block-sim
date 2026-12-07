@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION } from '../config';
+import { SCHEMA_VERSION, STORAGE_PREFIX } from '../config';
 import { uid } from '../db';
 import type { Exam, Question, Word } from '../types';
 import { explanationAfterChoices, parseKeyLines, parseKeyText, resolveAnswerText, type KeyEntry, type ParsedKey } from './keyParser';
@@ -69,9 +69,9 @@ export function applyKey(questions: Question[], key: ParsedKey, keepExisting = f
   // must NOT be shifted
   const nums = key.entries.map((e) => e.n);
   const offset = nums.length && Math.min(...nums) > questions.length ? Math.min(...nums) - 1 : 0;
-  let maxLetter = 4;
-  for (const e of key.entries) if (e.answer) maxLetter = Math.max(maxLetter, e.answer.charCodeAt(0) - 65);
-  const count = Math.min(26, maxLetter + 1);
+  // five bubbles by default; a question whose own answer is beyond E gets more (below). One "H" answer elsewhere in
+  // the key must not give every question eight bubbles.
+  const count = 5;
   return questions.map((q) => {
     const e = byN.get(q.number + offset);
     // detected choices decide the count; the key's highest letter is only the default when none were found
@@ -122,6 +122,10 @@ export async function readKeyFromPdf(doc: PdfDoc, fromPage: number, toPage: numb
     }),
   );
   const withText = pages.filter((p) => p.words.length).length;
+  // troubleshooting aid: with the debug flag set, the key's words are kept for inspection in the console
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_PREFIX + 'debug')) (globalThis as { __keyPages?: unknown }).__keyPages = pages;
+  } catch { /* no storage */ }
   const key = parseKeyLines(pagesToKeyLines(pages));
   // entries with no answer letter: the key may mark the answer by highlighting the choice
   if (highlight) {

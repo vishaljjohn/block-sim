@@ -36,14 +36,16 @@ export interface ParsedKey {
 const DASH = '\\-–—';
 const PAIR_RE = new RegExp(`^(?:Q(?:uestion)?\\.?\\s*|#\\s*)?(\\d{1,3})\\s*(?:[.):=|]|[${DASH}]|\\s)\\s*(?:(?:correct\\s*)?(?:answer|ans)\\.?\\s*(?:is)?\\s*[:=${DASH}]?\\s*)?\\(?([A-Za-z])\\)?(.*)$`, 'i');
 // up to 3 stray symbols before the number (✓/✗ marks and icons read as "~", ")(", "»")
-const STEM_RE = /^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s*(?=\d))?(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*(?:[.):](?![\d,])|\s[-–—]\s)\s*(.*)$/i; // "36.9°C" is a number, not item 36
+const STEM_RE = /^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?|[VvXxYy¥4]{1,2}(?=\s?\d{1,2}\s?\.))\s*(?=\d))?(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*(?:[.):](?![\d,])|\s[-–—]\s)\s*(.*)$/i; // "36.9°C" is a number, not item 36
 const BARE_NUM_RE = /^(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*[.):]?$/i;
 export const ANSWER_RE = new RegExp(
   `^[•*\\-\\s]*(?:the\\s+)?(?:correct\\s*answers?|right\\s*answer|correct\\s*choice|correct\\s*response|answer|ans|key)\\.?\\s*(?:is|was)?\\s*[:=${DASH}]?\\s*\\(?([A-Za-z])\\)?(?=$|[\\s.,;:)${DASH}])\\s*[.):,;${DASH}]?\\s*(.*)$`,
   'i',
 );
 const ANSWER_TEXT_RE = /^[•*\-\s]*(?:the\s+)?(?:correct\s*answer|right\s*answer|answer)\s*(?:is\s*:?|[:=])\s*(.{3,})$/i;
-export const ITEM_OF_RE = /\b(?:item|question|q)\s*[:#]?\s*(\d{1,3})\s+of\s+(\d{1,3})\b/i;
+// "Item 2 of 50" page headers; OCR often mangles the end ("Item 2 of f 50", "Item 2 of §", "Item 4 o'"), so the
+// total is optional, but "of" must not start a sentence ("question 5 of the …")
+export const ITEM_OF_RE = /\b(?:item|question|q)\s*[:#]?\s*(\d{1,3})\s+(?:of|0f|ot|o')(?![A-Za-z])(?!\s+[a-z]{2})(?:\s*\S?\s*(\d{1,3})\b)?/i;
 const TAG_LINE_RE = /^(.*?[A-Za-z].*?)\s*[:\-–—]\s*((?:\d{1,3}\s*,\s*)+\d{1,3})\s*,?\s*$/;
 const AFTER_LETTER_OK = new RegExp(`^\\s*(?:$|[.),:;|${DASH}])`);
 
@@ -128,6 +130,117 @@ export interface ParseOptions {
 const answered = (k: ParsedKey) => k.entries.filter((e) => e.answer || e.answerText).length;
 
 export function parseKeyLines(lines: KeyLine[], opts: ParseOptions = {}): ParsedKey {
+  const k = parseKeyLinesRaw(lines, opts);
+  if (k.format === 'numbered') fillGaps(k, lines);
+  for (const e of k.entries) {
+    if (!e.answer) {
+      const a = answerByElimination([e.explanation, ...(e.raw ?? [])].join('\n'));
+      if (a) {
+        e.answer = a;
+        e.conf = Math.min(e.conf, 0.8);
+        delete e.answerText;
+      }
+    }
+    if (e.explanation) e.explanation = cleanExplanation(e.explanation, e.answer);
+  }
+  return k;
+}
+
+/**
+ * Keys made of screenshots ("Correct Answer: E." on each page) where one item's page lost its number and header to
+ * bad OCR: if item n is missing, n-1 and n+1 were found, and exactly one "Correct Answer" between them belongs to
+ * neither (its explanation is new), it is item n's answer.
+ */
+function fillGaps(k: ParsedKey, lines: KeyLine[]): void {
+  const pages = lines.some((l) => l.page != null);
+  if (!pages) return;
+  const byN = new Map(k.entries.map((e) => [e.n, e]));
+  const events: { page: number; letter: string; sig: string; rest: string[] }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const a = ANSWER_RE.exec(lines[i].text.trim());
+    if (!a || lines[i].page == null || !/correct/i.test(lines[i].text) || !/^[A-Z]$/.test(a[1])) continue;
+    const rest: string[] = [];
+    for (let j = i + 1; j < lines.length && lines[j].page === lines[i].page; j++) rest.push(lines[j].text);
+    const sig = rest.find((t) => t.trim().length > 30)?.trim().slice(0, 40) ?? '';
+    if (sig) events.push({ page: lines[i].page!, letter: a[1], sig, rest });
+  }
+  const norm = (t: string) => t.replace(/\s+/g, ' ');
+  const added: KeyEntry[] = [];
+  for (const prev of k.entries) {
+    const n = prev.n + 1;
+    const next = byN.get(n + 1);
+    if (byN.has(n) || !next || prev.page == null || next.page == null) continue;
+    // prev's own answer is the first one from its page on; prev's explanation may have swallowed the lost item's
+    const own = events.find((e) => e.page >= prev.page!);
+    const cands = events.filter((e) => e.page >= prev.page! && e.page < next.page! && e !== own && e.sig !== own?.sig && !norm(next.explanation).includes(norm(e.sig)));
+    const sigs = new Set(cands.map((c) => c.sig));
+    const letters = new Set(cands.map((c) => c.letter));
+    if (sigs.size === 0 || letters.size !== 1) continue;
+    // several pages with the same new explanation are one item shown twice; two different ones are ambiguous
+    const first = cands[0];
+    if (cands.some((c) => !norm(c.rest.join(' ')).includes(norm(first.sig)))) continue;
+    added.push({ n, page: first.page, answer: first.letter, explanation: joinParagraphs(first.rest), conf: 0.7 });
+    const cut = prev.explanation.indexOf(first.sig.slice(0, 25));
+    if (cut > 0) prev.explanation = prev.explanation.slice(0, cut).trim();
+  }
+  if (added.length) k.entries = [...k.entries, ...added].sort((a, b) => a.n - b.n);
+}
+
+const INCORRECT_RE = /(?:\b[Ii]ncorrect\s+[Aa]nswers?\s*[:;.]?|^\s*[:;])\s*((?:[A-Z|]\s*,?\s*(?:and\s+|&\s*)?){2,})/;
+/**
+ * "Incorrect Answers: A, B, C, and D." with no readable "Correct Answer" line: the answer is the one letter left out
+ * (E here, or A for "B, C, D, and E"). Only when exactly one letter is missing from an unbroken run starting at A.
+ */
+export function answerByElimination(text: string): string {
+  const m = INCORRECT_RE.exec(text);
+  if (!m) return '';
+  const got = new Set((m[1].match(/[A-Z|]/g) ?? []).map((c) => (c === '|' ? 'I' : c)));
+  if (got.size < 2) return '';
+  const max = Math.max(...[...got].map((c) => c.charCodeAt(0)));
+  const missing: string[] = [];
+  for (let c = 65; c <= max; c++) if (!got.has(String.fromCharCode(c))) missing.push(String.fromCharCode(c));
+  if (missing.length === 1) return missing[0];
+  return missing.length === 0 ? String.fromCharCode(max + 1) : '';
+}
+
+const CORRECT_AGAIN = /correct\s*answer\s*(?:is)?\s*[:;.]?\s*\(?([A-Z])\b\)?\.?/gi;
+const TOOLBAR = /(?:\b(?:Previous|Next|Score\s+Report|Lab\s+Values|Calculator|Help|Pause|Review|Mark|Suspend|End\s+Block)\b[\s|]*){3,}/gi;
+const HEADER = /\bExam\s+Section\b[^\n]*?(?:\.{3}|…|(?:Item\s+\d+\s+of\s+\d+))/gi;
+const SCRIBBLE = /(?:(?:^|\s)[-~+_=,.'`r|]{1,3}(?=\s|$)){6,}/g;
+
+/**
+ * Explanations read from screenshots of a test screen carry page furniture: the toolbar ("Previous Next Lab Values
+ * Calculator…"), watermark links, the "Exam Section" header and scribbles OCR makes of icons. When one item spans two
+ * pages, the second page repeats the end of the question and "Correct Answer: X" before the full explanation: then
+ * only what follows the last "Correct Answer" is kept.
+ */
+export function cleanExplanation(text: string, answer: string): string {
+  let t = text;
+  const again = [...t.matchAll(CORRECT_AGAIN)];
+  const last = again[again.length - 1];
+  if (last && last.index != null && (!answer || last[1].toUpperCase() === answer)) {
+    const before = t.slice(0, last.index);
+    const after = t.slice(last.index + last[0].length);
+    // only when what comes before is the repeated page (furniture, choice list), not a sentence of the explanation
+    if (after.trim().length >= 80 && (TOOLBAR.test(before) || HEADER.test(before) || /(?:^|\s)[A-J]\)\s/.test(before.slice(-300)))) t = after;
+    TOOLBAR.lastIndex = HEADER.lastIndex = 0;
+  }
+  const paras = t
+    .split(/\n\s*\n/)
+    .map((p) =>
+      p
+        .replace(/\bhttps?:\/\/\S+|\b(?:www\.|t\.me\/)\S+/gi, ' ')
+        .replace(TOOLBAR, ' ')
+        .replace(HEADER, ' ')
+        .replace(SCRIBBLE, ' ')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim(),
+    )
+    .filter((p) => /[A-Za-z]{3}/.test(p) && !/^(?:\.{2,}|…)$/.test(p));
+  return paras.join('\n\n').trim();
+}
+
+function parseKeyLinesRaw(lines: KeyLine[], opts: ParseOptions = {}): ParsedKey {
   let first = runNumbered(lines, opts.startAt ?? 1, false);
   // "1. B cells are…" at the top of a stem-style key would lock the wrong format; try both readings.
   const alt0 = runNumbered(lines, opts.startAt ?? 1, true);
