@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectChoices, detectLayout, matchChoiceLabel, matchQuestionStart, pageLines } from '../../src/lib/detect';
+import { detectChoices, detectLayout, matchChoiceLabel, matchQuestionStart, pageLines, tidyOcrWords } from '../../src/lib/detect';
 import { detectCrop } from '../../src/lib/crop';
 import { buildLines } from '../../src/lib/textLines';
 import type { Word } from '../../src/types';
@@ -33,6 +33,9 @@ describe('labels', () => {
     expect(matchChoiceLabel('A 19-year-old woman')).toBeNull();
     expect(matchChoiceLabel('At the clinic')).toBeNull();
   });
+  it('a radio glyph before a label with a space before the bracket ("0 A ) text")', () => {
+    expect(matchChoiceLabel('0 A ) Atorvastatin')).toEqual({ letter: 'A', rest: 'Atorvastatin' });
+  });
   it('question starts', () => {
     expect(matchQuestionStart('1. A 19-year-old')).toBe(1);
     expect(matchQuestionStart('12) Which of')).toBe(12);
@@ -42,7 +45,43 @@ describe('labels', () => {
   });
 });
 
+describe('shared vignettes', () => {
+  it('moves "the following vignette applies to the next 2 items" to the next question', () => {
+    const p1 = words([[0.05, 0.1, '1. A man has a cough. What is next?'], [0.06, 0.15, 'A) Rest'], [0.06, 0.18, 'B) X-ray'], [0.05, 0.4, 'The following vignette applies to the next 2 items.'], [0.05, 0.45, 'A 55-year-old woman has fatigue and pallor today.']]);
+    const p2 = words([[0.05, 0.1, '2. Which test is most appropriate next?'], [0.06, 0.15, 'A) Ferritin'], [0.06, 0.18, 'B) Folate']]);
+    const lay = detectLayout([pageLines(1, p1), pageLines(2, p2)]);
+    expect(lay.questions.map((q) => q.number)).toEqual([1, 2]);
+    const [q40, q41] = lay.questions;
+    expect(q40.segments.length).toBe(1);
+    expect(q40.segments[0].rect!.y + q40.segments[0].rect!.h).toBeLessThan(0.4);
+    expect(q41.segments[0].page).toBe(1);
+    expect(q41.segments[0].rect!.y).toBeLessThan(0.4);
+    expect(q41.segments[1].page).toBe(2);
+  });
+});
+
+describe('OCR clean-up of radio circles', () => {
+  const w = (t: string, x: number, y: number, c = 95): Word => ({ t, x, y, w: 0.01 * t.length, h: 0.02, c });
+  it('keeps low-confidence labels, cuts glued junk and drops the circle token', () => {
+    const ws = [w('~', 0.03, 0.3, 12), w('B)', 0.045, 0.3, 30), w('Folic', 0.07, 0.3), w("~'D)", 0.03, 0.4, 2), w('Manganese', 0.07, 0.4), w('A', 0.03, 0.5), w('E)', 0.045, 0.5, 48), w('Vitamin', 0.07, 0.5), w('JF)', 0.03, 0.6, 32), w('Yes', 0.07, 0.6), w('noise', 0.5, 0.7, 10)];
+    const out = tidyOcrWords(ws).map((x) => x.t);
+    expect(out).toEqual(['B)', 'Folic', 'D)', 'Manganese', 'E)', 'Vitamin', 'F)', 'Yes']);
+  });
+  it('keeps a real one-letter word inside a sentence', () => {
+    const ws = [w('take', 0.03, 0.3), w('a', 0.08, 0.3), w('B)', 0.1, 0.3)];
+    expect(tidyOcrWords(ws).map((x) => x.t)).toEqual(['take', 'a', 'B)']);
+  });
+});
+
 describe('choice detection', () => {
+  it('reads an OCR "1)" as choice I only where I is expected (two columns A–L)', () => {
+    const left = 'ABCDEF'.split('').map((L, k) => [0.05, 0.3 + k * 0.03, `${L}) left ${L}`] as [number, number, string]);
+    const right = ['G', 'H', '1', 'J', 'K', 'L'].map((L, k) => [0.4, 0.3 + k * 0.03, `${L}) right ${L}`] as [number, number, string]);
+    const ws = words([[0.05, 0.2, '7. Which is the cause?'], ...left, ...right]);
+    const d = detectChoices(pageLines(1, ws).lines, 1, null, ws);
+    expect(d.choices.map((c) => c.letter).join('')).toBe('ABCDEFGHIJKL');
+  });
+
   it('finds A–E below the stem with multi-line choices and gives each a region', () => {
     const w = words([
       [0.05, 0.1, '1. A 40-year-old man has a cough. Which is'],

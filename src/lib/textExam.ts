@@ -11,10 +11,111 @@ const QSTART = /^\s*(?:q(?:uestion)?\.?\s*)?(\d{1,3})\s*[.):]\s*\S/i;
 const LABEL = /^\s*\(?([A-Za-z])\s*[.):]\s/;
 const ANSWER = /^\s*(?:correct\s+)?answer\s*(?:is)?\s*[:\-–]?\s*\(?[A-J]\b/i;
 
+// ------------------------------------------------------------------ AI / Markdown clean-up
+const MD_Q = /^\s*(?:#{1,6}\s*)?(?:[*_]{1,3})?\s*(?:q(?:uestion)?\.?\s*#?\s*)?(\d{1,3})\s*(?:[.):]|\s[-–—])\s*(?:[*_]{1,3})?\s*(.*)$/i;
+const MD_Q_WORD = /^\s*(?:#{1,6}\s*)?(?:[*_]{1,3})?\s*question\s*#?\s*(\d{1,3})?\s*[:.\-–—]?\s*(?:[*_]{1,3})?\s*(.*)$/i;
+const MD_CHOICE = /^\s*(?:[-*•]\s+)?(?:[*_]{1,3})?\s*(?:\(([A-Za-z])\)|([A-Za-z])\s*[.):]|([A-J])\s+[-–—]\s)\s*(?:[*_]{1,3})?\s*(.+)$/;
+const MD_ANSWER = /^\s*(?:[-*•]\s+)?(?:(?:✅|✔️?|☑️?)\s*)?(?:[*_]{1,3})?\s*(?:correct\s+)?answer(?:\s+key)?\s*(?:is)?\s*(?:[*_]{1,3})?\s*[:\-–—]?\s*(?:[*_]{1,3})?\s*\(?([A-Za-z])\b\)?[.):]?\s*(?:[*_]{1,3})?\s*(.*)$/i;
+const MD_EXPL = /^\s*(?:[-*•]\s+)?(?:[*_]{1,3})?\s*(?:explanation|rationale|reasoning|why)\s*(?:[*_]{1,3})?\s*[:\-–—]\s*(?:[*_]{1,3})?\s*(.*)$/i;
+const KEY_HEAD = /^\s*(?:#{1,6}\s*)?(?:[*_]{1,3})?\s*(?:answer\s*key|answers|key|solutions?)\s*(?:[*_]{1,3})?\s*:?\s*(?:[*_]{1,3})?\s*$/i;
+const KEY_PAIR = /(\d{1,3})\s*[.):\-–—]?\s*\(?([A-J])\b\)?/g;
+
+// paired markers first, then any marker left dangling at either end ("**1. Stem**" after the number was cut off)
+const stripMd = (s: string) =>
+  s
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/(^|\s)[*_](\S.*?\S|\S)[*_](?=\s|$|[.,;:!?])/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}\s*$/g, '');
+
+/**
+ * Questions written by a chatbot or in Markdown → the plain form the importer reads best:
+ * "N. stem", "A) choice", "Answer: X" and the explanation after it. Handles "**1.**", "### Question 1",
+ * "Question 1:", "- A.", "(a)", "A - text", "**Answer:** B", "Correct answer: B) text", "Explanation:", unnumbered
+ * questions that start with "Question:", and an answer key at the end ("Answer key: 1. B 2. C"), which is moved under
+ * each question. Text that already looks right comes out unchanged.
+ */
+export function normalizeQuestionText(text: string): string {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // an answer key section at the end
+  const endKey = new Map<number, string>();
+  let keyStart = lines.length;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (KEY_HEAD.test(lines[i])) {
+      const pairs = [...lines.slice(i + 1).join(' ').matchAll(KEY_PAIR)];
+      if (pairs.length >= 2) {
+        keyStart = i;
+        for (const m of pairs) endKey.set(Number(m[1]), m[2].toUpperCase());
+      }
+      break;
+    }
+  }
+  const out: string[] = [];
+  let n = 0;
+  let inQ = false;
+  let sawChoices = false;
+  let answered = false;
+  const flushKey = () => {
+    if (inQ && !answered && endKey.has(n)) out.push(`Answer: ${endKey.get(n)}`);
+  };
+  for (let i = 0; i < keyStart; i++) {
+    const raw = lines[i];
+    const line = raw.trim();
+    if (!line || /^[-*_=]{3,}$/.test(line)) {
+      out.push('');
+      continue;
+    }
+    let m: RegExpExecArray | null;
+    // a numbered question (the next number in order), or "Question:" / "Question 3" headers
+    if ((m = MD_Q.exec(line)) && Number(m[1]) === n + 1) {
+      flushKey();
+      n++;
+      inQ = true;
+      sawChoices = answered = false;
+      out.push(`${n}. ${stripMd(m[2] ?? '').trim()}`.trimEnd());
+      continue;
+    }
+    if ((m = MD_Q_WORD.exec(line)) && (!m[1] || Number(m[1]) === n + 1) && (m[1] || /^\s*(?:#{1,6}\s*)?(?:[*_]{1,3})?\s*question\s*#?\s*\d*\s*[:.\-–—]/i.test(line))) {
+      flushKey();
+      n++;
+      inQ = true;
+      sawChoices = answered = false;
+      out.push(`${n}. ${stripMd(m[2] ?? '').trim()}`.trimEnd());
+      continue;
+    }
+    if (inQ && (m = MD_ANSWER.exec(line)) && (sawChoices || /answer/i.test(line))) {
+      answered = true;
+      out.push(`Answer: ${m[1].toUpperCase()}`);
+      const rest = stripMd(m[2] ?? '').replace(/^[-–—:]\s*/, '').trim();
+      // "Answer: B) Aspirin. Because…" — the choice text is dropped, the reasoning kept
+      if (rest) out.push(rest);
+      continue;
+    }
+    if (inQ && (m = MD_EXPL.exec(line))) {
+      out.push(stripMd(m[1]).trim() || '');
+      continue;
+    }
+    if (inQ && !answered && (m = MD_CHOICE.exec(line))) {
+      const L = (m[1] ?? m[2] ?? m[3]).toUpperCase();
+      // choices go A, B, C… : anything else is a sentence that happens to start with a letter
+      const expect = sawChoices ? null : 'A';
+      if (!expect || L === expect) {
+        sawChoices = true;
+        out.push(`${L}) ${stripMd(m[4]).trim()}`);
+        continue;
+      }
+    }
+    out.push(stripMd(raw.replace(/^\s*#{1,6}\s+/, '')).trimEnd());
+  }
+  flushKey();
+  return out.join('\n');
+}
+
 /** Plain text → blocks: every line is kept; blank lines become spacing. */
 export function textToBlocks(text: string): Block[] {
   const out: Block[] = [];
-  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const raw of normalizeQuestionText(text).split('\n')) {
     const line = raw.replace(/\t/g, '    ').split('').filter((c) => c.charCodeAt(0) >= 32 || c === '\n').join('').trimEnd();
     if (!line.trim()) {
       if (out.length && out[out.length - 1].kind !== 'gap') out.push({ kind: 'gap' });
@@ -71,7 +172,8 @@ export async function docxToBlocks(buf: ArrayBuffer): Promise<Block[]> {
   let q = 0;
   let letter = 0;
   const text = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const pushText = (t: string, indent = 0) => {
+  const pushText = (raw: string, indent = 0) => {
+    const t = stripMd(raw);
     if (!t) return;
     const m = QSTART.exec(t);
     if (m && Number(m[1]) === q + 1) {

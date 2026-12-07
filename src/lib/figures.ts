@@ -79,8 +79,15 @@ export function detectFigures(px: Pixels, words: Word[], within: Rect = { x: 0, 
     }
     const r: Rect = { x: (minx * CELL) / W, y: (miny * CELL) / H, w: ((maxx - minx + 1) * CELL) / W, h: ((maxy - miny + 1) * CELL) / H };
     const fill = count / ((maxx - minx + 1) * (maxy - miny + 1));
+    // text inside the box: a picture has at most a few labels; a box full of words is text (a screenshot's frame or a
+    // shaded panel joined it into one region), and must never cover the question with a zoom area
+    let textCells = 0;
+    for (let gy = miny; gy <= maxy; gy++) for (let gx = minx; gx <= maxx; gx++) textCells += text[gy * gw + gx];
+    const textShare = textCells / ((maxx - minx + 1) * (maxy - miny + 1));
+    const area = r.w * r.h;
+    const within0 = within.w * within.h;
     // big enough to be a picture, and solid enough not to be scattered marks
-    if (r.w >= 0.08 && r.h >= 0.06 && fill >= 0.25) out.push(r);
+    if (r.w >= 0.08 && r.h >= 0.06 && fill >= 0.25 && textShare < 0.12 && area < within0 * 0.85) out.push(r);
   }
   return out.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 6);
 }
