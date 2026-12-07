@@ -45,6 +45,9 @@ import { AnswerBox } from '../ui/AnswerBox';
 import { Calculator, LabValues, Modal, NotesPanel } from '../ui/panels';
 import { Check, Cross, IconCalc, IconCheckCircle, IconEnd, IconExit, IconFlag, IconGear, IconGrid, IconLab, IconNext, IconNotes, IconPause, IconPrev } from '../ui/icons';
 
+/** Phone-width screen (matches Tailwind's max-sm): the test screen stacks its bars and hides the question list by default. */
+const isPhone = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 639.98px)').matches;
+
 type Filter = 'all' | 'incorrect' | 'marked' | 'changed' | 'guesses' | 'slowest';
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'All questions' },
@@ -137,7 +140,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
       if (!live) return;
       setExams(new Map(list.filter((e): e is Exam => !!e).map((e) => [e.id, e])));
       const s = await patchSettings({});
-      setSidebar(s.sidebarOpen);
+      setSidebar(s.sidebarOpen && !isPhone());
     })();
     return () => {
       live = false;
@@ -453,9 +456,11 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
   const clickable = !!(exam && question && usesChoiceRegions(exam, question));
   const showExplain = reveal;
   const answerCol = clickable ? 0 : 168;
-  const explainW = showExplain ? Math.max(300, Math.min(520, Math.round(areaW * 0.36))) : 0;
+  // on a phone the bubbles and the explanation go below the question, so each gets the full width
+  const phone = areaW > 0 && isPhone();
+  const explainW = showExplain ? (phone ? Math.max(200, areaW - 44) : Math.max(300, Math.min(520, Math.round(areaW * 0.36)))) : 0;
   // the question always fits next to the bubbles and the explanation: a larger text size uses the free width, never more
-  const avail = Math.max(280, areaW - 44 - answerCol - explainW - (showExplain ? 24 : 0));
+  const avail = phone ? Math.max(200, areaW - 44) : Math.max(280, areaW - 44 - answerCol - explainW - (showExplain ? 24 : 0));
   const SIZE_CAP = { S: 820, M: 1000, L: 1180, XL: 1600 } as const;
   const qWidth = Math.round(Math.min(avail, SIZE_CAP[display.size]));
 
@@ -477,7 +482,8 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
 
   const toggleSidebar = () => {
     setSidebar((s) => {
-      void patchSettings({ sidebarOpen: !s });
+      // on a phone the list is a pop-over: showing it there does not change the saved desktop choice
+      if (!isPhone()) void patchSettings({ sidebarOpen: !s });
       return !s;
     });
   };
@@ -500,7 +506,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
       <div className="flex h-full flex-col">
         <div className="bg-navy px-4 py-3 text-white">{a.name}</div>
         <div className="flex flex-1 items-center justify-center bg-white p-6">
-          <div className="border-2 border-navy p-6 text-center" style={{ background: '#d6dbe8', minWidth: 320 }} data-testid="break-screen">
+          <div className="border-2 border-navy p-6 text-center" style={{ background: '#d6dbe8', minWidth: 'min(320px, 100%)' }} data-testid="break-screen">
             <div className="mb-2 text-lg font-bold">Block {a.currentBlock + 1} of {a.blocks.length} complete</div>
             <div className="mb-1 text-sm">Break time{limit != null ? ' remaining' : ''}</div>
             <div className="mb-4 font-mono text-2xl">{T.fmtClock(limit != null ? Math.max(0, limit - breakMs) : breakMs)}</div>
@@ -557,11 +563,14 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
 
   return (
     <div className="flex h-full select-none flex-col bg-white" data-testid={review ? 'review-screen' : 'test-screen'} data-mode={a.mode}>
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {/* -------- Question Status strip -------- */}
         {sidebar && (
-          <nav className="status-font flex w-[104px] shrink-0 flex-col border-r border-gray-400 bg-white" aria-label="Question status">
-            <div className="px-1 py-1 text-center text-[13px] font-bold leading-tight">Question Status</div>
+          <nav className="status-font flex w-[104px] shrink-0 flex-col border-r border-gray-400 bg-white max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-40 max-sm:shadow-lg" aria-label="Question status">
+            <div className="flex items-center justify-center gap-1 px-1 py-1 text-center text-[13px] font-bold leading-tight">
+              Question Status
+              <button type="button" className="h-8 w-8 shrink-0 text-lg leading-none sm:hidden" onClick={toggleSidebar} aria-label="Hide the question list" data-testid="sidebar-close">×</button>
+            </div>
             <div className="min-h-0 flex-1 overflow-y-auto" data-testid="sidebar">
               {sidebarItems.map((i, row) => {
                 const it = a.items[i];
@@ -570,7 +579,11 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                   <button
                     key={i}
                     type="button"
-                    onClick={() => goTo(i)}
+                    onClick={() => {
+                      goTo(i);
+                      // on a phone the list covers the question: close it once one is picked
+                      if (isPhone()) setSidebar(false);
+                    }}
                     data-testid={`nav-${review ? i + 1 : i - b.start + 1}`}
                     data-answered={it.answer ? '1' : '0'}
                     data-marked={it.marked ? '1' : '0'}
@@ -604,7 +617,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* -------- top bar -------- */}
-          <header className="keep-colors dark-focus relative z-30 flex h-[62px] shrink-0 items-center justify-between bg-navy px-2 text-white">
+          <header className="keep-colors dark-focus relative z-30 flex h-[62px] shrink-0 items-center justify-between bg-navy px-2 text-white max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-1 max-sm:py-1">
             <div className="flex min-w-0 items-center gap-3">
               <button type="button" onClick={toggleSidebar} title={sidebar ? 'Hide the question list' : 'Show the question list'} aria-pressed={sidebar} className="status-font shrink-0 border border-white px-2 py-0.5 text-left text-[14px] leading-tight hover:bg-white/10" data-testid="item-box">
                 <div>
@@ -617,7 +630,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                 {a.name}
               </div>
             </div>
-            <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1 lg:gap-3">
+            <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1 lg:gap-3 max-sm:static max-sm:translate-x-0">
               <ToolButton label="Previous" onClick={() => step(-1)} disabled={pos <= 0} testId="prev">
                 <IconPrev />
               </ToolButton>
@@ -628,7 +641,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                 <IconNext />
               </ToolButton>
             </div>
-            <div className="flex items-center">
+            <div className="flex items-center max-sm:w-full max-sm:justify-between">
               {fsSupported && (
                 <ToolButton label={isFull ? 'Exit Full' : 'Full Screen'} onClick={() => void (document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})} testId="btn-fullscreen" active={isFull}>
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -650,7 +663,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
               </ToolButton>
             </div>
             {menu && (
-              <div className="status-font absolute right-1 top-[60px] z-50 max-h-[calc(100vh-130px)] w-[340px] max-w-[calc(100vw-12px)] overflow-y-auto border border-gray-400 bg-white px-4 py-1 text-[14px] text-black shadow-lg" role="menu" data-testid="settings-menu">
+              <div className="status-font absolute right-1 top-[60px] z-50 max-sm:top-full max-h-[calc(100vh-130px)] w-[340px] max-w-[calc(100vw-12px)] overflow-y-auto border border-gray-400 bg-white px-4 py-1 text-[14px] text-black shadow-lg" role="menu" data-testid="settings-menu">
                 <DisplaySettings />
                 <div className="-mx-4 border-t border-gray-200 pt-1">
                 {[
@@ -684,7 +697,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
           <main ref={areaRef} className="relative min-h-0 flex-1 overflow-auto bg-white" data-testid="question-area" onClick={() => menu && setMenu(false)}>
             {a.paused && !review ? (
               <div className="flex h-full items-center justify-center p-6" data-testid="paused-screen">
-                <div className="border-2 border-navy p-6 text-center" style={{ background: '#d6dbe8', minWidth: 300 }}>
+                <div className="border-2 border-navy p-6 text-center" style={{ background: '#d6dbe8', minWidth: 'min(300px, 100%)' }}>
                   <div className="mb-2 text-lg font-bold">{b.timer.autoPaused ? 'Block paused while you were away' : 'Block paused'}</div>
                   <div className="mb-4 text-sm">
                     {b.timer.autoPaused ? 'The computer slept or the app was closed, so the clock was stopped at that moment.' : 'The clock is stopped and the question is hidden.'}
@@ -737,7 +750,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                     This question's exam is no longer in the library, so the page cannot be shown. Your answer ({cur.answer ?? 'blank'}) and the correct answer ({cur.key ?? 'unknown'}) are still saved.
                   </div>
                 )}
-                <div className="flex items-start gap-6">
+                <div className="flex items-start gap-6 max-sm:flex-wrap">
                   <div className="shrink-0">
                     {exam && question && doc && doc.examId === exam.id && cur && (
                       <QuestionView
@@ -891,7 +904,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
           </main>
 
           {/* -------- bottom bar -------- */}
-          <footer className="keep-colors dark-focus relative flex h-[58px] shrink-0 items-center justify-between bg-navy px-2 text-white">
+          <footer className="keep-colors dark-focus relative flex h-[58px] shrink-0 items-center justify-between bg-navy px-2 text-white max-sm:h-auto max-sm:min-h-[58px] max-sm:gap-1 max-sm:py-1">
             {review ? (
               <div className="status-font border border-white px-2 py-1 text-[13px]">
                 Review · {a.items.filter(isCorrect).length} of {a.items.length} correct
@@ -913,14 +926,14 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                   </>
                 )}
                 </span>
-                <span className="flex items-center gap-1 rounded-sm bg-white/20 px-1.5 py-0.5 text-[11px]" data-testid="mode-chip">
+                <span className="flex items-center gap-1 rounded-sm bg-white/20 px-1.5 py-0.5 text-[11px] max-[359px]:hidden" data-testid="mode-chip">
                   {a.mode === 'tutor' ? 'Tutor' : 'Test'} · {remMs != null ? 'Timed' : 'Untimed'}
                   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
                 </span>
               </button>
             )}
             {!review && (
-              <div className="absolute left-1/2 -translate-x-1/2">
+              <div className="absolute left-1/2 -translate-x-1/2 max-sm:static max-sm:translate-x-0">
                 <ToolButton label={a.paused ? 'Resume' : 'Pause'} onClick={a.paused ? resume : pauseNow} testId="pause">
                   <IconPause />
                 </ToolButton>
