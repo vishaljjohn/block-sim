@@ -524,6 +524,8 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
   }
 
   const idxInList = review ? a.current + 1 : a.current - b.start + 1;
+  // the number shown in the question list: position in the block, or the exam's own number when asked for
+  const listNo = (i: number) => (a.settings.numbering === 'original' ? a.items[i].number : review ? i + 1 : i - b.start + 1);
   const listLen = review ? a.items.length : b.end - b.start;
   // with a review filter (or Review Marked/Incomplete) the counter shows the place in that shorter list
   const filtered = (review && filter !== 'all') || (!review && navFilter != null);
@@ -588,12 +590,12 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                     data-answered={it.answer ? '1' : '0'}
                     data-marked={it.marked ? '1' : '0'}
                     aria-current={active}
-                    aria-label={`Question ${review ? i + 1 : i - b.start + 1}${it.answer ? ', answered' : ', unanswered'}${it.marked ? ', marked' : ''}`}
+                    aria-label={`Question ${listNo(i)}${it.answer ? ', answered' : ', unanswered'}${it.marked ? ', marked' : ''}`}
                     className="flex h-[20px] w-full items-center text-[15px] leading-none"
                     style={{ background: active ? '#1c4973' : row % 2 ? '#d2d2d2' : '#fff', color: active ? '#fff' : '#000' }}
                   >
                     <span className="inline-flex w-5 justify-center text-[13px]">{statusMark(it)}</span>
-                    <span className="w-8 text-right">{review ? i + 1 : i - b.start + 1}</span>
+                    <span className="w-8 text-right">{listNo(i)}</span>
                     <span className="ml-1.5 inline-flex w-4">{it.marked && <IconFlag size={12} />}</span>
                   </button>
                 );
@@ -622,6 +624,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
               <button type="button" onClick={toggleSidebar} title={sidebar ? 'Hide the question list' : 'Show the question list'} aria-pressed={sidebar} className="status-font shrink-0 border border-white px-2 py-0.5 text-left text-[14px] leading-tight hover:bg-white/10" data-testid="item-box">
                 <div>
                   Item: <span data-testid="item-n">{idxInList}</span> of {listLen}
+                  {a.settings.numbering === 'original' && <span className="ml-1 opacity-90" data-testid="item-original">(Q{a.items[a.current]?.number})</span>}
                 </div>
                 {a.blocks.length > 1 && <div>Block: {a.currentBlock + 1} of {a.blocks.length}</div>}
                 {a.blocks.length === 1 && <div className="text-[11px] opacity-90">{review ? 'Review' : a.mode === 'tutor' ? 'Tutor mode' : 'Test mode'}</div>}
@@ -980,7 +983,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
               const it = a.items[i];
               return (
                 <button key={i} className="flex items-center justify-between border border-gray-500 px-1.5 py-1 text-sm" style={{ background: it.answer ? '#e6efe6' : '#fff' }} onClick={() => { setModal(null); setNavFilter(null); goTo(i); }} title={`${it.answer ? 'Answered' : 'Unanswered'}${it.marked ? ', marked' : ''}`}>
-                  <span>{i - b.start + 1}</span>
+                  <span>{listNo(i)}</span>
                   <span className="flex items-center gap-0.5">
                     {it.marked && <IconFlag size={12} />}
                     <span className="font-bold">{it.answer ?? '–'}</span>

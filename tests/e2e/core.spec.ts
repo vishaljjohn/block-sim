@@ -219,3 +219,19 @@ test('works offline after the first visit; online, the page always comes fresh f
   await expect(page.getByTestId('update-banner')).toHaveCount(0);
   await context.setOffline(false);
 });
+
+test('shuffled block can keep the exam\'s own question numbers', async ({ page }) => {
+  await freshStart(page);
+  await importExam(page, { file: 'd-two-column.pdf', name: 'Fixture D', key: { paste: answers.d.map((a, i) => `${i + 1} ${a}`).join(', ') }, layout: 'fixed', perQuestion: 1 });
+  await confirmKey(page);
+  await page.getByTestId('detail-new-attempt').click();
+  await page.getByTestId('order-random').check();
+  await page.getByTestId('numbering-original').check();
+  await page.getByTestId('mode-untimed').check();
+  await page.getByTestId('start-block').click();
+  await expect(page.getByTestId('test-screen')).toBeVisible();
+  const labels = await page.getByTestId('sidebar').locator('button').evaluateAll((bs) => bs.map((b) => Number(b.querySelector('.w-8')?.textContent)));
+  expect([...labels].sort((x, y) => x - y)).toEqual(Array.from({ length: labels.length }, (_, i) => i + 1));
+  expect(labels.length).toBeGreaterThan(1);
+  await expect(page.getByTestId('item-original')).toHaveText(`(Q${labels[0]})`);
+});

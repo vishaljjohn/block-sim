@@ -23,6 +23,7 @@ export function BlockSetup({ examId, preset: pick, bank }: { examId: string | nu
   const [to, setTo] = useState(0);
   const [randomN, setRandomN] = useState(40);
   const [order, setOrder] = useState<'sequential' | 'random'>('sequential');
+  const [numbering, setNumbering] = useState<'block' | 'original'>('block');
   const [tutor, setTutor] = useState(bank);
   const [timed, setTimed] = useState(!bank);
   const mode: Mode = tutor ? 'tutor' : timed ? 'exam' : 'untimed';
@@ -96,7 +97,7 @@ export function BlockSetup({ examId, preset: pick, bank }: { examId: string | nu
       name,
       picks,
       mode,
-      { secPerQ: timed ? sec : null, confidence: false, preset, order, selection: bank ? 'bank' : sel, breakMinutes: breakMin.trim() ? Math.max(0, parseFloat(breakMin)) : null },
+      { secPerQ: timed ? sec : null, confidence: false, preset, order, selection: bank ? 'bank' : sel, breakMinutes: breakMin.trim() ? Math.max(0, parseFloat(breakMin)) : null, numbering },
       plan,
     );
     await saveAttempt(a);
@@ -144,6 +145,13 @@ export function BlockSetup({ examId, preset: pick, bank }: { examId: string | nu
         <label className="choice items-center"><input type="radio" name="order" checked={order === 'sequential'} onChange={() => setOrder('sequential')} /> In order</label>
         <label className="choice items-center"><input type="radio" name="order" checked={order === 'random'} onChange={() => setOrder('random')} data-testid="order-random" /> Shuffled</label>
       </div>
+
+      <H2>Question numbers</H2>
+      <div className="grid gap-2 text-sm md:grid-cols-2">
+        <label className="choice"><input type="radio" name="numbering" checked={numbering === 'block'} onChange={() => setNumbering('block')} data-testid="numbering-block" /> <span><b className="block">1, 2, 3… in the order shown</b><span className="muted">Like a real block: the list counts from 1.</span></span></label>
+        <label className="choice"><input type="radio" name="numbering" checked={numbering === 'original'} onChange={() => setNumbering('original')} data-testid="numbering-original" /> <span><b className="block">Keep the exam&apos;s numbers</b><span className="muted">Question 17 stays 17 in the list, even when shuffled. Handy for matching an answer sheet.</span></span></label>
+      </div>
+      <p className="muted mt-1 text-xs">The number printed on the question page itself always stays as in your file.</p>
 
       <H2>Mode</H2>
       <div className="grid gap-2 text-sm md:grid-cols-2">
