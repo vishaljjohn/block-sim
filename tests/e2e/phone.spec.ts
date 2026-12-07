@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { freshStart, pick, startBlock } from './helpers';
+import { fixture, freshStart, pick, startBlock } from './helpers';
 
 async function noSideScroll(page: Page) {
   const r = await page.evaluate(() => {
@@ -57,3 +57,23 @@ for (const width of [320, 375]) {
     await noSideScroll(page);
   });
 }
+
+test('phone 320px: import page and the questions-and-choices editor fit the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await freshStart(page);
+  await page.goto('./#/import');
+  await page.getByTestId('question-file').setInputFiles(fixture('c-multi-per-page.pdf'));
+  await expect(page.getByTestId('pdf-info')).toBeVisible();
+  await noSideScroll(page);
+  await page.getByTestId('exam-name').fill('Phone layout');
+  await page.getByTestId('src-none').check();
+  await page.getByTestId('import-go').click();
+  await expect(page.getByTestId('key-check')).toBeVisible({ timeout: 120_000 });
+  await page.getByTestId('key-confirm').click();
+  await expect(page.getByTestId('exam-detail')).toBeVisible();
+  await page.goto(page.url().replace(/#\/exam\/([^/?]+).*/, '#/exam/$1/layout'));
+  await expect(page.getByTestId('layout-current')).toBeVisible();
+  await noSideScroll(page);
+  await page.getByTestId('layout-next').click();
+  await expect(page.getByTestId('layout-current')).toContainText('Question 2');
+});

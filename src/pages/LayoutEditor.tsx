@@ -160,14 +160,16 @@ export function LayoutEditor({ examId }: { examId: string }) {
   const pageChoices = (q.choices ?? []).filter((c) => c.page === s.page);
   const nextLetter = String.fromCharCode(65 + (redrawStarted ? (q.choices?.length ?? 0) : 0));
   const status = (x: Question) => (x.forceBubbles || !x.choices?.length ? 'bubbles' : `${x.choices.length} choices`);
-  const width = Math.min(900, Math.max(320, colW || 600));
+  // on a phone the panels stack, so the page uses the whole column width
+  const phone = !!window.matchMedia?.('(max-width: 639.98px)').matches;
+  const width = Math.min(900, Math.max(phone ? 200 : 320, colW || 600));
 
   return (
     <div data-testid="layout-editor">
       <a className="link text-sm" href={`#/exam/${exam.id}/key`}>← Answer key</a>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Questions and choices: {exam.name}</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-gray-600" data-testid="layout-msg">{msg}</span>
           <button className="btn" onClick={doUndo} disabled={!undo.current.length} data-testid="undo" title="Undo (⌘Z / Ctrl+Z)">↶ Undo</button>
           <button className="btn" onClick={doRedo} disabled={!redo.current.length} data-testid="redo" title="Redo (⇧⌘Z / Ctrl+Shift+Z)">↷ Redo</button>
@@ -184,11 +186,11 @@ export function LayoutEditor({ examId }: { examId: string }) {
         </div>
       )}
 
-      <div className="flex items-start gap-4">
+      <div className="flex items-start gap-4 max-sm:flex-col max-sm:items-stretch">
         {/* question list */}
-        <div className="w-44 shrink-0">
+        <div className="w-44 shrink-0 max-sm:w-full">
           <div className="mb-1 text-xs font-bold">Questions ({exam.questions.length})</div>
-          <div className="max-h-[75vh] overflow-y-auto rounded border border-gray-300">
+          <div className="max-h-[75vh] overflow-y-auto rounded border border-gray-300 max-sm:max-h-40">
             {exam.questions.map((x, i) => (
               <button key={x.id} className="flex w-full justify-between px-2 py-1 text-left text-sm" style={{ background: i === sel ? 'var(--brand)' : i % 2 ? 'var(--surface-2)' : 'var(--surface)', color: i === sel ? '#fff' : 'var(--ink)' }} onClick={() => choose(i)} data-testid={`layout-q-${x.number}`}>
                 <span>Q{x.number}</span>
@@ -254,7 +256,7 @@ export function LayoutEditor({ examId }: { examId: string }) {
         </div>
 
         {/* controls */}
-        <div className="w-72 shrink-0 space-y-3 text-sm">
+        <div className="w-72 shrink-0 space-y-3 text-sm max-sm:w-full">
           <div className="rounded border border-gray-300 bg-white p-3">
             <label className="flex items-center gap-2 font-bold">
               <input type="checkbox" checked={areaLocked} onChange={(e) => { setAreaLocked(e.target.checked); if (!e.target.checked) setChoicesLocked(true); }} data-testid="lock-area" />

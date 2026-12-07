@@ -492,4 +492,8 @@ html.dark .app canvas.page-canvas {
   .app header nav a {
     padding: 0.3rem 0.55rem;
   }
+  /* a chosen file's long name must not push the page sideways */
+  .app input[type='file'] {
+    max-width: 100%;
+  }
 }
