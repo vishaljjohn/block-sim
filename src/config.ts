@@ -11,6 +11,8 @@ export const TAB_CHANNEL = 'blocksim-tab';
 
 /** Footer "Report a bug" link. Change this to wherever you want bug reports to go. */
 export const BUG_REPORT_URL = 'https://github.com/vishaljjohn/block-sim/issues/new';
+/** Footer tip jar (small coffee icon). Never shown on test, review or redo screens. Empty string hides it. */
+export const TIP_URL = 'https://ko-fi.com/vishaljjohn';
 
 export const SCHEMA_VERSION = 2;
 export const BACKUP_WARN_DAYS = 14;

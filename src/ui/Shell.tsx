@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { APP_VERSION, BUG_REPORT_URL } from '../config';
+import { APP_VERSION, BUG_REPORT_URL, TIP_URL } from '../config';
 
 const NAV = [
   { href: '#/', label: 'Library', icon: 'M4 5h6v14H4zM14 5h6v14h-6z', match: (p: string) => p === '/' || p.startsWith('/exam') || p.startsWith('/import') || p.startsWith('/setup') || p.startsWith('/report') },
@@ -80,6 +80,23 @@ export function Shell({ path, children, wide }: { path: string; children: ReactN
             <a className="link" href={BUG_REPORT_URL} target="_blank" rel="noreferrer noopener">
               Report a bug
             </a>
+            {TIP_URL && !path.startsWith('/redo') && (
+              <a
+                className="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--brand-soft)]"
+                href={TIP_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                title="Tip jar: buy me a coffee"
+                aria-label="Tip jar: buy me a coffee (opens Ko-fi)"
+                style={{ color: 'var(--ink-3)' }}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z" />
+                  <path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" />
+                  <path d="M8 3.5c-.6.8.6 1.4 0 2.5M12 3.5c-.6.8.6 1.4 0 2.5" />
+                </svg>
+              </a>
+            )}
           </span>
         </div>
       </footer>
