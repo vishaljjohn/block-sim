@@ -65,9 +65,28 @@ export function Shell({ path, children, wide }: { path: string; children: ReactN
       <main className={'mx-auto w-full flex-1 px-4 py-6 sm:px-6 ' + (wide ? 'max-w-[1400px]' : 'max-w-6xl')}>{children}</main>
       <footer className="border-t" style={{ borderColor: 'var(--line)' }}>
         <div className={'mx-auto flex w-full flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs sm:px-6 ' + (wide ? 'max-w-[1400px]' : 'max-w-6xl')} style={{ color: 'var(--ink-3)' }}>
-          <span className="flex items-center gap-2">
-            <Logo size={16} />
-            Test Simulator {APP_VERSION}
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="flex items-center gap-2">
+              <Logo size={16} />
+              Test Simulator {APP_VERSION}
+            </span>
+            {TIP_URL && !path.startsWith('/redo') && (
+              <a
+                className="flex items-center gap-1.5 rounded-full px-2 py-1 font-medium transition-colors hover:bg-[var(--brand-soft)]"
+                href={TIP_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                aria-label="Buy me a coffee (opens Ko-fi)"
+                style={{ color: 'var(--ink-2)' }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z" />
+                  <path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" />
+                  <path d="M8 3.5c-.6.8.6 1.4 0 2.5M12 3.5c-.6.8.6 1.4 0 2.5" />
+                </svg>
+                Buy me a coffee
+              </a>
+            )}
           </span>
           <span className="flex items-center gap-3">
             <span className="flex items-center gap-1">
@@ -80,23 +99,6 @@ export function Shell({ path, children, wide }: { path: string; children: ReactN
             <a className="link" href={BUG_REPORT_URL} target="_blank" rel="noreferrer noopener">
               Report a bug
             </a>
-            {TIP_URL && !path.startsWith('/redo') && (
-              <a
-                className="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--brand-soft)]"
-                href={TIP_URL}
-                target="_blank"
-                rel="noreferrer noopener"
-                title="Tip jar: buy me a coffee"
-                aria-label="Tip jar: buy me a coffee (opens Ko-fi)"
-                style={{ color: 'var(--ink-3)' }}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z" />
-                  <path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" />
-                  <path d="M8 3.5c-.6.8.6 1.4 0 2.5M12 3.5c-.6.8.6 1.4 0 2.5" />
-                </svg>
-              </a>
-            )}
           </span>
         </div>
       </footer>
