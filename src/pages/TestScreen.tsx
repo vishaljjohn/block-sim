@@ -630,7 +630,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                 {a.name}
               </div>
             </div>
-            <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1 lg:gap-3 max-sm:static max-sm:translate-x-0">
+            <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-1 lg:gap-3 max-[899px]:static max-[899px]:translate-x-0">
               <ToolButton label="Previous" onClick={() => step(-1)} disabled={pos <= 0} testId="prev">
                 <IconPrev />
               </ToolButton>
@@ -933,7 +933,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
               </button>
             )}
             {!review && (
-              <div className="absolute left-1/2 -translate-x-1/2 max-sm:static max-sm:translate-x-0">
+              <div className="absolute left-1/2 -translate-x-1/2 max-[899px]:static max-[899px]:translate-x-0">
                 <ToolButton label={a.paused ? 'Resume' : 'Pause'} onClick={a.paused ? resume : pauseNow} testId="pause">
                   <IconPause />
                 </ToolButton>
