@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchPair, parseKeyLines, parseKeyText, resolveAnswerText, stripRepeatedLines } from '../../src/lib/keyParser';
+import { matchPair, parseKeyLines, parseKeyText, resolveAnswerText, stripRepeatedLines, cleanExplanation, answerByElimination, ITEM_OF_RE } from '../../src/lib/keyParser';
 
 const answers = (t: string) => parseKeyText(t).entries.map((e) => `${e.n}${e.answer}`).join(' ');
 
@@ -230,5 +230,53 @@ describe('folder import pairing', () => {
       'Surgery|Surgery 10|10 Q.pdf|10A.pdf',
       'OBGYN|OBGYN 1|1 Q.pdf|1A.pdf',
     ]);
+  });
+});
+
+describe('explanations from screenshots', () => {
+  it('drops page furniture and keeps the full explanation after a repeated "Correct Answer"', () => {
+    const raw = 'An invented condition is common. By .... r ~, - - - - - - - - - - - ++ - - - - - - Previous Next Score Report https://t.me/somewhere Lab Values Calculator Help Pause\n\nExam Section:  Some Self-Assessment ... C) Cream D) Pill E) Shampoo Correct Answer: B.\n\nAn invented condition is common and is treated with a made-up cream applied twice daily for two weeks until the rash has gone.';
+    expect(cleanExplanation(raw, 'B')).toBe('An invented condition is common and is treated with a made-up cream applied twice daily for two weeks until the rash has gone.');
+  });
+  it('leaves an ordinary explanation alone, also one that says "the correct answer is"', () => {
+    const t = 'The correct answer is C because the invented drug works best.\n\nOther choices are made up.';
+    expect(cleanExplanation(t, 'C')).toBe(t);
+  });
+});
+
+describe('screenshot keys with bad OCR', () => {
+  const L = (page: number, ...t: string[]) => t.map((text, i) => ({ text, page, top: i < 3 }));
+  const expl = (s: string) => `${s} is an invented explanation sentence that is long enough to be one.`;
+  it('header totals mangled by OCR still name the item', () => {
+    for (const t of ['Exam Section : Item 2 of f 50 Board', 'Item 2 of § National', "Item 4 o' | Board"]) expect(ITEM_OF_RE.exec(t)).not.toBeNull();
+    expect(ITEM_OF_RE.exec('question 5 of the made-up list')).toBeNull();
+  });
+  it('the answer by elimination from "Incorrect Answers"', () => {
+    expect(answerByElimination('Incorrect Answers: A, B, C, and D.')).toBe('E');
+    expect(answerByElimination('Incorrect Answers: B, C, D, and E.')).toBe('A');
+    expect(answerByElimination('Incorrect Answers: A, C, E, and F.')).toBe('');
+  });
+  it('a check mark read as letters before the number', () => {
+    const lines = [
+      ...L(1, '1. An invented stem about a made-up patient?', 'Correct Answer: B.', expl('First')),
+      ...L(2, 'Vv 2. Another invented stem about a made-up patient?', 'Correct Answer: D.', expl('Second')),
+      ...L(3, '4 3. A third invented stem?', 'Correct Answer: A.', expl('Third')),
+    ];
+    expect(parseKeyLines(lines).entries.map((e) => `${e.n}${e.answer}`).join(' ')).toBe('1B 2D 3A');
+  });
+  it('an item whose pages lost their number fills the gap between its neighbours', () => {
+    const lines = [
+      ...L(1, '1. An invented stem about a made-up patient?', 'Correct Answer: B.', expl('First')),
+      ...L(2, 'Correct Answer: B.', expl('First')),
+      ...L(3, 'garbled header', 'Correct Answer: E.', expl('Lost')),
+      ...L(4, 'Correct Answer: E.', expl('Lost')),
+      ...L(5, '3. A third invented stem?', 'Correct Answer: A.', expl('Third')),
+      ...L(6, '4. A fourth invented stem?', 'Correct Answer: C.', expl('Fourth')),
+      ...L(7, '5. A fifth invented stem?', 'Correct Answer: D.', expl('Fifth')),
+    ];
+    const k = parseKeyLines(lines);
+    expect(k.entries.map((e) => `${e.n}${e.answer}`).join(' ')).toBe('1B 2E 3A 4C 5D');
+    expect(k.entries[0].explanation).not.toContain('Lost');
+    expect(k.entries[1].explanation).toContain('Lost');
   });
 });

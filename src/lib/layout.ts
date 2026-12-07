@@ -30,6 +30,7 @@ export function usesChoiceRegions(exam: Exam, q: Question): boolean {
  */
 export function choiceLetters(q: Question): string[] {
   const detected = q.choices && q.choices.length >= 2 ? q.choices.length : 0;
-  const n = q.choiceCountSet ? q.choiceCount : detected || q.choiceCount;
+  // never fewer than the question has (the key's letter can be beyond what was found on the page)
+  const n = q.choiceCountSet ? q.choiceCount : Math.max(detected, q.choiceCount ?? 0);
   return Array.from({ length: Math.max(2, Math.min(26, n)) }, (_, i) => String.fromCharCode(65 + i));
 }

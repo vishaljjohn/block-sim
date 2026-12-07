@@ -8,7 +8,7 @@ describe('chatbot / Markdown question text', () => {
   });
   it('"### Question 1" headers, (a) choices and an answer key at the end', () => {
     const src = `### Question 1\nWhich invented drug is first line?\n(a) Alpha\n(b) Beta\n\n### Question 2\nWhich invented test is best?\n(a) One\n(b) Two\n(c) Three\n\n## Answer Key\n1. B\n2. C`;
-    expect(normalizeQuestionText(src)).toBe(`1.\nWhich invented drug is first line?\nA) Alpha\nB) Beta\n\n2.\nWhich invented test is best?\nA) One\nB) Two\nC) Three\n\nAnswer: C`.replace('B) Beta\n\n2.', 'B) Beta\n\nAnswer: B\n2.'));
+    expect(normalizeQuestionText(src)).toBe(`1. Which invented drug is first line?\nA) Alpha\nB) Beta\n\nAnswer: B\n2. Which invented test is best?\nA) One\nB) Two\nC) Three\n\nAnswer: C`);
   });
   it('unnumbered "Question:" blocks are numbered in order', () => {
     const src = `Question: First invented question?\nA) Yes\nB) No\nAnswer: A\n\nQuestion: Second invented question?\nA) Up\nB) Down\nAnswer: B`;

@@ -57,3 +57,36 @@ test('text without numbered questions explains what to do', async ({ page }) => 
   await expect(page.getByTestId('import-error')).toContainText('no numbered questions');
   await expect(page.getByTestId('pdf-info')).toHaveCount(0);
 });
+
+test('questions pasted from an AI chat (markdown, answer key at the end)', async ({ page }) => {
+  await freshStart(page);
+  await page.goto('./#/import');
+  await page.getByTestId('qsrc-paste').click();
+  await page.getByTestId('question-text').fill([
+    '### Question 1',
+    'An invented patient has a made-up sign. What is the **next step**?',
+    '- A) Wait',
+    '- B) Test',
+    '- C) Treat',
+    '',
+    '**2.** Another made-up question?',
+    '(a) Alpha',
+    '(b) Beta',
+    '(c) Gamma',
+    '(d) Delta',
+    '',
+    '## Answer Key',
+    '1. C',
+    '2. D',
+  ].join('\n'));
+  await page.getByTestId('make-from-text').click();
+  await expect(page.getByTestId('pdf-info')).toContainText('2 pages');
+  await page.getByTestId('import-go').click();
+  await expect(page.getByTestId('key-check')).toContainText('2 have an answer');
+  const res = await page.evaluate(async () => {
+    const db: IDBDatabase = await new Promise((r) => { const q = indexedDB.open('blocksim'); q.onsuccess = () => r(q.result); });
+    const all: any[] = await new Promise((r) => { const q = db.transaction('exams').objectStore('exams').getAll(); q.onsuccess = () => r(q.result); });
+    return all.find((x) => !x.isDemo).questions.map((q: any) => ({ a: q.answer, n: q.choices?.length ?? 0 }));
+  });
+  expect(res).toEqual([{ a: 'C', n: 3 }, { a: 'D', n: 4 }]);
+});

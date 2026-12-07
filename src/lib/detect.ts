@@ -60,7 +60,8 @@ export function tidyOcrWords(ws: Word[]): Word[] {
 
 export function matchQuestionStart(text: string): number | null {
   // OCR often reads 1 as l, I or |, and 0 as O, in a number at the start of a line
-  const t = text.trim().replace(/^((?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s+)?([\dlI|O]{1,3})(?=[.)]\s)/, (_m, pre: string | undefined, num: string) => (/\d/.test(num) || num.length === 1 ? (pre ?? '') + num.replace(/[lI|]/g, '1').replace(/O/g, '0') : _m));
+  // a check mark or flag in front of the number read as a letter or digit ("1 44. Item 1 of 2", "Vv 7. A …")
+  const t = text.trim().replace(/^[1lI|vVxXyY¥4*+]{1,2}\s+(?=\d{1,3}[.)]\s)/, '').replace(/^((?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s+)?([\dlI|O]{1,3})(?=[.)]\s)/, (_m, pre: string | undefined, num: string) => (/\d/.test(num) || num.length === 1 ? (pre ?? '') + num.replace(/[lI|]/g, '1').replace(/O/g, '0') : _m));
   for (const re of START_RES) {
     const m = re.exec(t);
     if (m) {
@@ -171,7 +172,12 @@ export function detectChoices(lines: Line[], page: number, region: Rect | null =
     const m = /^(?:[^\w\s]{1,3}\s*)?[1l|][.)]\s+(\S.*)$/.exec(t.trim());
     return m ? { letter: 'I', rest: m[1], iLike: true } : null;
   };
-  const cands = ls.map((l, i) => ({ i, l, m: matchChoiceLabel(l.text) ?? iLike(l.text) })).filter((c) => c.m);
+  // a radio circle read as a label in front of the real one ("J) E) No further management")
+  const doubled = (t: string) => {
+    const m = /^(?:\S{1,2}[)\]]\s+|\(?[O0o©®]\(?)([A-Z])[.)]\s+(\S.*)$/.exec(t.trim());
+    return m ? { letter: m[1], rest: m[2] } : null;
+  };
+  const cands = ls.map((l, i) => ({ i, l, m: doubled(l.text) ?? matchChoiceLabel(l.text) ?? iLike(l.text) })).filter((c) => c.m);
   let best: typeof cands = [];
   for (let s = 0; s < cands.length; s++) {
     if (cands[s].m!.letter !== 'A') continue;
@@ -204,7 +210,13 @@ export function detectChoices(lines: Line[], page: number, region: Rect | null =
     }
     if (run.length >= 2 && run.length >= best.length * 0.6) best = run;
   }
+  if (best.length < 2) {
+    // the "A)" label lost to OCR: a run from B whose line above lines up (one choice-step up) starts with A
+    const runB = bestRunFromB(cands, ls);
+    if (runB) best = runB;
+  }
   if (best.length < 2) return { choices: [], texts: [], confidence: 0 };
+  extendLostLastLabel(best, ls);
 
   const choices: ChoiceRegion[] = [];
   const texts: { letter: string; text: string }[] = [];
@@ -245,15 +257,21 @@ export function detectChoices(lines: Line[], page: number, region: Rect | null =
     choices.push(reg);
     texts.push({ letter: c.m!.letter, text: [c.m!.rest, ...members.slice(1).map((m) => m.text)].join(' ').trim() });
   });
-  // one circle measured much bigger than the rest (merged with a neighbouring mark): give it the set's usual size
-  const sizes = choices.filter((c) => c.radio).map((c) => c.radio!.h);
-  if (sizes.length >= 2) {
-    const usual = median(sizes);
+  // one circle measured unlike the rest (merged with a neighbouring mark, or guessed from an OCR glyph, which is square
+  // in page fractions and so too wide on a landscape page): give it the set's usual size, in the set's column
+  const rs = choices.filter((c) => c.radio).map((c) => c.radio!);
+  if (rs.length >= 2) {
+    const uw = median(rs.map((r) => r.w));
+    const uh = median(rs.map((r) => r.h));
+    const ucx = median(rs.map((r) => r.x + r.w / 2));
     for (const c of choices) {
       const r = c.radio;
-      if (!r || (r.h <= usual * 1.35 && r.h >= usual * 0.6)) continue;
-      const k = usual / r.h;
-      c.radio = { x: r.x + (r.w - r.w * k) / 2, y: r.y + (r.h - usual) / 2, w: r.w * k, h: usual };
+      if (!r) continue;
+      const off = (v: number, u: number) => v > u * 1.25 || v < u * 0.75;
+      if (!off(r.w, uw) && !off(r.h, uh)) continue;
+      const cx = Math.abs(r.x + r.w / 2 - ucx) < 0.02 ? ucx : r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      c.radio = { x: cx - uw / 2, y: cy - uh / 2, w: uw, h: uh };
     }
   }
   // regions must not overlap; trim to the midpoint if they do
@@ -275,6 +293,59 @@ export function detectChoices(lines: Line[], page: number, region: Rect | null =
   confidence -= Math.min(0.3, 0.1 * texts.filter((t) => !t.text).length);
   confidence -= 0.1 * best.filter((c) => (c as { inferred?: boolean }).inferred).length;
   return { choices, texts, confidence: Math.max(0, confidence) };
+}
+
+function bestRunFromB<T extends { i: number; l: Line; m: { letter: string; rest: string } | null }>(cands: T[], ls: Line[]): T[] | null {
+  for (let s = 0; s < cands.length; s++) {
+    if (cands[s].m!.letter !== 'B') continue;
+    const run = [cands[s]];
+    for (let k = s + 1; k < cands.length && run.length < 9; k++) {
+      const c = cands[k];
+      const prev = run[run.length - 1];
+      if (c.m!.letter !== LETTERS[run.length + 1] || c.l.column !== prev.l.column || Math.abs(c.l.x - run[0].l.x) > 0.035) break;
+      run.push(c);
+    }
+    if (run.length < 3) continue;
+    const step = median(run.slice(1).map((c, k) => c.l.y - run[k].l.y));
+    const b = run[0].l;
+    const above = ls.slice(0, run[0].i).reverse().find((l) => l.column === b.column);
+    if (!above) continue;
+    const dy = b.y - above.y;
+    if (dy < step * 0.75 || dy > step * 1.3 || above.x < b.x - 0.01 || above.x > b.x + 0.035) continue;
+    const t = above.text.trim();
+    if (t.length > 160 || /\?\s*$/.test(t)) continue;
+    const rest = above.x - b.x < 0.008 ? t.replace(/^\S{1,3}\s*/, '') : t;
+    return [{ i: ls.indexOf(above), l: above, m: { letter: 'A', rest }, inferred: true } as unknown as T, ...run];
+  }
+  return null;
+}
+
+/**
+ * The last choice's label lost to OCR ("E)" dropped, or read as "F\\"): the next line, one choice-step below the last
+ * choice and lined up with the labels or with the choice text, is the next choice. Needs a clear step between
+ * choices (bigger than a wrapped line) so a choice's second line is never taken for a new choice.
+ */
+function extendLostLastLabel(best: { i: number; l: Line; m: { letter: string; rest: string } | null }[], ls: Line[]): void {
+  if (best.length < 3 || best.length >= 10) return;
+  const last = best[best.length - 1];
+  const sameCol = best.filter((c) => c.l.column === last.l.column);
+  if (sameCol.length < 3) return;
+  const steps = sameCol.slice(1).map((c, k) => c.l.y - sameCol[k].l.y);
+  const step = median(steps);
+  const lineH = median(sameCol.map((c) => c.l.h));
+  if (step < lineH * 1.6 || Math.max(...steps) > step * 1.4 || Math.min(...steps) < step * 0.7) return;
+  const l = ls[last.i + 1];
+  if (!l || l.column !== last.l.column) return;
+  const dy = l.y - last.l.y;
+  if (dy < step * 0.75 || dy > step * 1.3) return;
+  const labelX = median(sameCol.map((c) => c.l.x));
+  if (l.x < labelX - 0.01 || l.x > labelX + 0.035) return;
+  const t = l.text.trim();
+  if (t.length > 160 || t.length < 2 || ANSWER_RE.test(t) || /proceed|correct|answer|item \d/i.test(t)) return;
+  // a line of its own that is a full sentence ending the stem is not a choice; choices rarely end with "?"
+  if (/\?\s*$/.test(t)) return;
+  const rest = l.x - labelX < 0.008 ? t.replace(/^\S{1,3}\s*/, '') : t;
+  best.push({ i: last.i + 1, l, m: { letter: LETTERS[best.length], rest }, inferred: true } as (typeof best)[number]);
 }
 
 function median(a: number[]): number {
@@ -366,18 +437,25 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
       if (!cur || st.score > cur.score) next.set(k, st);
     };
     for (const st of states.values()) {
+      // the last page of a two-part set shows both items again ("25. Item 1 of 2", "26. Item 2 of 2"): the current
+      // question's number followed by the next one confirms that this path's numbering is right
+      const nums = cands.filter((c) => c.kind === 'num').map((c) => c.n);
+      const at = nums.indexOf(st.last);
+      const repeat = st.last > 0 && at >= 0 && nums.indexOf(st.last + 1) > at ? 0.9 : 0;
       // A: this page starts no question (it continues the current one)
-      keep({ ...st, prev: st, starts: [], qChoices: st.qChoices || pageChoices });
+      keep({ ...st, score: st.score + repeat, prev: st, starts: [], qChoices: st.qChoices || pageChoices });
       // B: numbered starts on this page in reading order: last+1, last+2, …
       let last = st.last;
       const taken: Start[] = [];
-      let score = st.score;
+      let score = st.score + repeat;
       for (const c of cands) {
         if (c.kind !== 'num') continue;
         if (c.n === last + 1) {
           taken.push({ page: c.page, column: c.column, y: c.y, n: c.n, hint: false });
           last = c.n;
-          score += 1;
+          // a hair more for earlier pages: when a number is printed on two pages (a two-part item repeats the first
+          // part), the question starts where it first appears
+          score += 1 - pi * 1e-6;
         } else if (c.n === last + 2 && taken.length === 0) {
           // one question number was unreadable (it is counted, but scores less)
           taken.push({ page: c.page, column: c.column, y: c.y, n: c.n, hint: false });
@@ -451,7 +529,10 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
       // the new question (exhibits are often placed above the stem) and must never be cut off
       // (labels inside a picture, like ECG leads or "R" / "L", are not text of the previous question: that needs a
       // sentence, a question mark or an answer choice)
-      const textAbove = first
+      // a page whose own "Item N of M" header names the question starting on it belongs wholly to that question
+      const pageHint = p.lines.map((l) => ITEM_OF_RE.exec(l.text)).find(Boolean);
+      const ownPage = !!first && !!pageHint && parseInt(pageHint[1], 10) === first.n;
+      const textAbove = first && !ownPage
         ? p.lines.filter((l) => (ncols === 1 || l.column === c) && l.y + l.h <= first.y - 0.004).filter((l, _, all) => all.length > 6 || l.text.trim().split(/\s+/).length >= 5 || /\?\s*$/.test(l.text) || !!matchChoiceLabel(l.text))
         : [];
       if (st.cur && (!first || textAbove.length > 0)) {
