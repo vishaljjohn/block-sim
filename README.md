@@ -168,3 +168,7 @@ Put PDFs in `/private-test` (git-ignored, never committed) and run `npm run priv
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Support
+
+If this saved you time, you can [buy me a coffee ☕](https://ko-fi.com/vishaljjohn). It is always free to use.
