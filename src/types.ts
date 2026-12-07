@@ -180,6 +180,8 @@ export interface AttemptSettings {
   order: 'sequential' | 'random';
   selection: string;
   breakMinutes: number | null;
+  /** 'original': the question list shows each question's number from the exam (Q17 stays 17); default: 1, 2, 3… */
+  numbering?: 'block' | 'original';
 }
 
 export interface Attempt {

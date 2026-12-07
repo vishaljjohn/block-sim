@@ -65,6 +65,122 @@ function norm(d: { x0: number; y0: number; x1: number; y1: number }): Rect {
 
 const renumber = (qs: Question[]) => qs.map((q, i) => ({ ...q, number: i + 1 }));
 
+type Grip = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+const GRIPS: { g: Grip; left: string; top: string; cursor: string }[] = [
+  { g: 'nw', left: '0%', top: '0%', cursor: 'nwse-resize' },
+  { g: 'n', left: '50%', top: '0%', cursor: 'ns-resize' },
+  { g: 'ne', left: '100%', top: '0%', cursor: 'nesw-resize' },
+  { g: 'e', left: '100%', top: '50%', cursor: 'ew-resize' },
+  { g: 'se', left: '100%', top: '100%', cursor: 'nwse-resize' },
+  { g: 's', left: '50%', top: '100%', cursor: 'ns-resize' },
+  { g: 'sw', left: '0%', top: '100%', cursor: 'nesw-resize' },
+  { g: 'w', left: '0%', top: '50%', cursor: 'ew-resize' },
+];
+
+/** New rect after dragging one grip (or the whole box) by (dx, dy), kept on the page and never smaller than a sliver. */
+export function dragRect(r: Rect, g: Grip, dx: number, dy: number): Rect {
+  let { x, y, w, h } = r;
+  if (g === 'move') {
+    x = Math.min(1 - w, Math.max(0, x + dx));
+    y = Math.min(1 - h, Math.max(0, y + dy));
+    return { x, y, w, h };
+  }
+  const MIN = 0.01;
+  if (g.includes('w')) {
+    const nx = Math.min(x + w - MIN, Math.max(0, x + dx));
+    w += x - nx;
+    x = nx;
+  }
+  if (g.includes('e')) w = Math.min(1 - x, Math.max(MIN, w + dx));
+  if (g.includes('n')) {
+    const ny = Math.min(y + h - MIN, Math.max(0, y + dy));
+    h += y - ny;
+    y = ny;
+  }
+  if (g.includes('s')) h = Math.min(1 - y, Math.max(MIN, h + dy));
+  return { x, y, w, h };
+}
+
+/**
+ * A box on the page that can be moved (drag inside) and resized (drag a handle) — no need to redraw it. Arrow keys
+ * nudge the focused box (Shift: bigger steps). The change is saved when the drag ends.
+ */
+function EditBox({ api, rect, color, label, testId, onChange, onDelete, fill }: { api: PageApi; rect: Rect; color: string; label?: string; testId?: string; onChange: (r: Rect) => void; onDelete?: () => void; fill?: string }) {
+  const [live, setLive] = useState<Rect | null>(null);
+  const start = useRef<{ g: Grip; p: { x: number; y: number }; r: Rect } | null>(null);
+  const r = live ?? rect;
+  const down = (g: Grip) => (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    start.current = { g, p: api.toPage(e.clientX, e.clientY), r: rect };
+    setLive(rect);
+  };
+  const move = (e: React.PointerEvent) => {
+    const st = start.current;
+    if (!st) return;
+    const p = api.toPage(e.clientX, e.clientY);
+    setLive(dragRect(st.r, st.g, p.x - st.p.x, p.y - st.p.y));
+  };
+  const up = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    const st = start.current;
+    start.current = null;
+    if (st && live && JSON.stringify(live) !== JSON.stringify(st.r)) onChange(live);
+    setLive(null);
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const d = e.shiftKey ? 0.01 : 0.002;
+    const m: Record<string, [number, number]> = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] };
+    const v = m[e.key];
+    if (!v) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Alt + arrows resize from the bottom-right corner, plain arrows move
+    onChange(dragRect(rect, e.altKey ? 'se' : 'move', v[0], v[1]));
+  };
+  return (
+    <div
+      data-testid={testId}
+      tabIndex={0}
+      onKeyDown={key}
+      onPointerDown={down('move')}
+      onPointerMove={move}
+      onPointerUp={up}
+      title="Drag to move, drag a corner or edge to resize. Arrow keys nudge (Shift: more, Alt: resize)."
+      style={{ ...api.pos(r), outline: `${live ? 3 : 2}px solid ${color}`, background: fill ?? 'transparent', cursor: 'move', touchAction: 'none', zIndex: 2 }}
+    >
+      {label && <span className="pointer-events-none absolute -left-5 top-0 px-1 text-xs font-bold text-white" style={{ background: color }}>{label}</span>}
+      {onDelete && (
+        <button
+          type="button"
+          className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full border border-white text-xs font-bold leading-none text-white"
+          style={{ background: color, zIndex: 3 }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+          aria-label={`Delete ${label ? 'choice ' + label : 'box'}`}
+          title="Delete this box"
+        >
+          ×
+        </button>
+      )}
+      {GRIPS.map((x) => (
+        <span
+          key={x.g}
+          onPointerDown={down(x.g)}
+          onPointerMove={move}
+          onPointerUp={up}
+          className="absolute rounded-sm border border-white"
+          style={{ left: x.left, top: x.top, width: 11, height: 11, marginLeft: -5.5, marginTop: -5.5, background: color, cursor: x.cursor, touchAction: 'none' }}
+        />
+      ))}
+    </div>
+  );
+}
+
 /** Fix what each question shows and where its answer choices are. Every change saves at once and can be undone. */
 export function LayoutEditor({ examId }: { examId: string }) {
   const [exam, setExam] = useState<Exam | null>(null);
@@ -177,7 +293,7 @@ export function LayoutEditor({ examId }: { examId: string }) {
         </div>
       </div>
       <div className="mb-3 rounded border border-gray-300 bg-blue-50 p-2 text-sm">
-        <b>Green</b> = what the question shows in the test. <b>Blue</b> = the answer choices you can click. To change one, untick its lock and drag on the page. Changes save at once; use Undo if you change your mind.
+        <b>Green</b> = what the question shows in the test. <b>Blue</b> = the answer choices you can click. <b>Drag a box to move it</b>, or drag its corners and edges to resize it; × deletes a choice. To start over, untick a lock and draw a new box. Changes save at once; use Undo if you change your mind.
       </div>
       {exam.textStatus !== 'done' && (
         <div className="mb-2 rounded border border-yellow-600 bg-yellow-50 p-2 text-sm">
@@ -244,12 +360,40 @@ export function LayoutEditor({ examId }: { examId: string }) {
           >
             {(api) => (
               <>
-                <div style={{ ...api.pos(segmentRect(exam, s, textMap.get(s.page))), outline: '3px solid #16a34a', pointerEvents: 'none' }} data-testid="area-box" />
-                {pageChoices.map((c) => (
-                  <div key={c.letter} style={{ ...api.pos(c), outline: '2px solid #2563eb', background: 'rgba(37,99,235,0.06)', pointerEvents: 'none' }}>
-                    <span className="absolute -left-5 top-0 bg-blue-600 px-1 text-xs font-bold text-white">{c.letter}</span>
-                  </div>
-                ))}
+                {areaLocked && choicesLocked ? (
+                  <EditBox
+                    api={api}
+                    rect={segmentRect(exam, s, textMap.get(s.page))}
+                    color="#16a34a"
+                    testId="area-box"
+                    onChange={(r) => patchQ({ segments: q.segments.map((g, i) => (i === seg ? { page: g.page, rect: r } : g)), areaManual: true }, 'Question area changed.')}
+                  />
+                ) : (
+                  <div style={{ ...api.pos(segmentRect(exam, s, textMap.get(s.page))), outline: '3px solid #16a34a', pointerEvents: 'none' }} data-testid="area-box" />
+                )}
+                {pageChoices.map((c) =>
+                  areaLocked && choicesLocked ? (
+                    <EditBox
+                      key={c.letter}
+                      api={api}
+                      rect={c}
+                      color="#2563eb"
+                      fill="rgba(37,99,235,0.06)"
+                      label={c.letter}
+                      testId={`edit-choice-${c.letter}`}
+                      onChange={(r) => patchQ({ choices: (q.choices ?? []).map((x) => (x.letter === c.letter && x.page === c.page ? { ...x, ...r, radio: undefined } : x)), choiceSource: 'manual' }, `Choice ${c.letter} moved.`)}
+                      onDelete={() => {
+                        // the choices after it move up a letter (A, B, D → A, B, C)
+                        const rest = (q.choices ?? []).filter((x) => x !== c).map((x, k) => ({ ...x, letter: String.fromCharCode(65 + k) }));
+                        patchQ({ choices: rest.length ? rest : undefined, choiceSource: rest.length ? 'manual' : undefined, choiceCount: Math.max(2, rest.length || q.choiceCount), choiceCountSet: false }, `Choice ${c.letter} deleted.`);
+                      }}
+                    />
+                  ) : (
+                    <div key={c.letter} style={{ ...api.pos(c), outline: '2px solid #2563eb', background: 'rgba(37,99,235,0.06)', pointerEvents: 'none' }}>
+                      <span className="absolute -left-5 top-0 bg-blue-600 px-1 text-xs font-bold text-white">{c.letter}</span>
+                    </div>
+                  ),
+                )}
               </>
             )}
           </DrawPage>
