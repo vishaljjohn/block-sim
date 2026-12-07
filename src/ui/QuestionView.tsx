@@ -440,6 +440,8 @@ function ChoiceOverlay({ c, api, selected, struck, reveal, interactive, strikeX,
         title={interactive ? `Choice ${c.letter}: click to select, right-click to strike out` : undefined}
         style={{
           ...api.pos({ x: c.x - 0.004, y: c.y, w: c.w + 0.008, h: c.h }),
+          // always above a picture's zoom area: a choice must stay clickable
+          zIndex: 3,
           background: isKey ? 'rgba(46,125,30,0.20)' : wrong ? 'rgba(220,38,38,0.16)' : struck ? 'rgba(255,255,255,0.6)' : 'transparent',
           outline: isKey ? '2px solid #2e7d1e' : wrong ? '2px solid #dc2626' : 'none',
           cursor: interactive ? 'pointer' : 'default',
@@ -489,7 +491,7 @@ function ChoiceOverlay({ c, api, selected, struck, reveal, interactive, strikeX,
             textDecoration: 'line-through',
             color: struck ? '#1c4973' : '#777',
             fontWeight: struck ? 700 : 400,
-            zIndex: 2,
+            zIndex: 4,
           }}
         >
           ab

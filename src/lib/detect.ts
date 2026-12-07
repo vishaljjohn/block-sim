@@ -12,7 +12,7 @@ export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /** Optional radio-button glyph that OCR reads in front of a choice letter. */
 // radio glyph read by OCR in front of the label: "O", "Q", "©", "(®", "©)", "(O" (glued: "(OE)"), "()", "[]"
-const RADIO = '(?:[^\\w\\s]{0,2}[O0oQ©®○◯●◉◎@¤][^\\w\\s]{0,2}\\s*(?=\\(?[A-Za-z][.)])|[CDGU](?=[A-Z][.)]\\s)|[^\\w\\s]{1,3}\\s*|[(\\[]\\s*[)\\]]\\s*)?';
+const RADIO = '(?:[^\\w\\s]{0,2}[O0oQ©®○◯●◉◎@¤][^\\w\\s]{0,2}\\s*(?=\\(?[A-Za-z]\\s?[.)])|[CDGU](?=[A-Z][.)]\\s)|[^\\w\\s]{1,3}\\s*|[(\\[]\\s*[)\\]]\\s*)?';
 // OCR sometimes reads the period after the letter as a comma ("A, Aspirin")
 const CHOICE_RE = new RegExp(`^${RADIO}(?:\\(([A-Za-z0])\\)|([A-Za-z0])\\s?[.):]|([A-Z]),(?=\\s))(?:\\s+|$)(.*)$`);
 const START_RES = [/^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s*(?=\d))?(?:Q(?:uestion)?\s*#?\s*)?(\d{1,3})\s*[.):]\s*(\S.*)?$/i, /^Question\s*#?\s*(\d{1,3})\b(.*)$/i, /^Q\s*(\d{1,3})\b(.*)$/];
@@ -23,6 +23,39 @@ export function matchChoiceLabel(text: string): { letter: string; rest: string }
   // OCR reads the letter O as a zero
   const letter = (m[1] ?? m[2] ?? m[3]).toUpperCase().replace('0', 'O');
   return { letter, rest: (m[4] ?? '').trim() };
+}
+
+// junk in front: symbols, or the letters/digits a radio circle is misread as ("JE)", "lC)")
+const GLUED_LABEL = /^(?:[^A-Za-z0-9\s]|[IlJ1|]){1,3}\(?([A-Z])([.)])$/;
+const PURE_LABEL = /^\(?[A-Z][.)]$/;
+
+/**
+ * Clean OCR words before use. Screenshots of a test screen put a radio circle in front of every choice letter; OCR
+ * reads it as junk glued to the label ("~'D)") or as a separate token ("~", "1", "A"), and the label's confidence
+ * collapses, so a plain confidence filter throws the label away and the choice disappears.
+ *  - junk glued in front of a label is cut off ("~'D)" → "D)", box trimmed from the left)
+ *  - labels are kept at any confidence; other words need the usual confidence
+ *  - a short token right before a label at the start of a line (the circle itself) is dropped
+ */
+export function tidyOcrWords(ws: Word[]): Word[] {
+  const fixed = ws.map((w) => {
+    const m = GLUED_LABEL.exec(w.t);
+    if (!m) return w;
+    const t = m[1] + m[2];
+    const cut = (w.t.length - t.length) / w.t.length;
+    return { ...w, t, x: w.x + w.w * cut, w: w.w * (1 - cut), c: Math.max(w.c, 40) };
+  });
+  const kept = fixed.filter((w) => PURE_LABEL.test(w.t) || w.c >= 35 || (w.t.length > 1 && w.c >= 20));
+  const sameLine = (a: Word, b: Word) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > Math.min(a.h, b.h) * 0.5;
+  return kept.filter((w) => {
+    if (w.t.length > 2 || PURE_LABEL.test(w.t)) return true;
+    // the next word to the right on this line
+    let next: Word | null = null;
+    for (const o of kept) if (o !== w && o.x > w.x && sameLine(o, w) && (!next || o.x < next.x)) next = o;
+    if (!next || !PURE_LABEL.test(next.t) || next.x - (w.x + w.w) > next.h * 2.5) return true;
+    // only when nothing stands to its left on the line (it starts the line)
+    return kept.some((o) => o !== w && o.x + o.w <= w.x && sameLine(o, w) && w.x - (o.x + o.w) < w.h * 3);
+  });
 }
 
 export function matchQuestionStart(text: string): number | null {
@@ -96,7 +129,7 @@ export interface ChoiceDetection {
  * right part so both columns are found. Right parts get their own column number.
  */
 function splitChoiceColumns(lines: Line[], words: Word[]): Line[] {
-  const label = /^(?:\(?[A-Za-z0]\)|[A-Za-z0][.)])$/;
+  const label = /^(?:\(?[A-Za-z0]\)|[A-Za-z0][.)]|[1l|]\))$/;
   const radio = /^[O0oQ©®○◯●◉◎@¤]$/;
   const out: Line[] = [];
   for (const l of lines) {
@@ -133,7 +166,12 @@ function splitChoiceColumns(lines: Line[], words: Word[]): Line[] {
 
 export function detectChoices(lines: Line[], page: number, region: Rect | null = null, words?: Word[], radios?: Rect[]): ChoiceDetection {
   const ls = (words ? splitChoiceColumns(lines, words) : lines).filter((l) => !region || inside(l, region, 0.02)).sort((a, b) => a.column - b.column || a.y - b.y);
-  const cands = ls.map((l, i) => ({ i, l, m: matchChoiceLabel(l.text) })).filter((c) => c.m);
+  // OCR reads the label "I)" as "1)", "l)" or "|)": counted as I only where the run expects I (see below)
+  const iLike = (t: string) => {
+    const m = /^(?:[^\w\s]{1,3}\s*)?[1l|][.)]\s+(\S.*)$/.exec(t.trim());
+    return m ? { letter: 'I', rest: m[1], iLike: true } : null;
+  };
+  const cands = ls.map((l, i) => ({ i, l, m: matchChoiceLabel(l.text) ?? iLike(l.text) })).filter((c) => c.m);
   let best: typeof cands = [];
   for (let s = 0; s < cands.length; s++) {
     if (cands[s].m!.letter !== 'A') continue;
@@ -142,6 +180,7 @@ export function detectChoices(lines: Line[], page: number, region: Rect | null =
       const prev = run[run.length - 1];
       const c = cands[k];
       const want = LETTERS[run.length];
+      if ((c.m as { iLike?: boolean }).iLike && want !== 'I') continue;
       if (c.m!.letter !== want) {
         if (c.m!.letter === 'A') break;
         // one label unreadable (OCR): a line between, aligned with the other labels, is that choice
@@ -206,6 +245,17 @@ export function detectChoices(lines: Line[], page: number, region: Rect | null =
     choices.push(reg);
     texts.push({ letter: c.m!.letter, text: [c.m!.rest, ...members.slice(1).map((m) => m.text)].join(' ').trim() });
   });
+  // one circle measured much bigger than the rest (merged with a neighbouring mark): give it the set's usual size
+  const sizes = choices.filter((c) => c.radio).map((c) => c.radio!.h);
+  if (sizes.length >= 2) {
+    const usual = median(sizes);
+    for (const c of choices) {
+      const r = c.radio;
+      if (!r || (r.h <= usual * 1.35 && r.h >= usual * 0.6)) continue;
+      const k = usual / r.h;
+      c.radio = { x: r.x + (r.w - r.w * k) / 2, y: r.y + (r.h - usual) / 2, w: r.w * k, h: usual };
+    }
+  }
   // regions must not overlap; trim to the midpoint if they do
   for (let k = 0; k + 1 < choices.length; k++) {
     const a = choices[k];
@@ -431,9 +481,37 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
     }
   }
 
+  moveSharedLeadIns(questions, byPage);
   if (opts.inlineAnswers) applyInlineAnswers(questions, byPage);
   const pagesWithStart = pageStarts.size;
   return { questions, confidence: textPages ? pagesWithStart / textPages : 0, multiPerPage: multi };
+}
+
+/** "The following vignette applies to the next 2 items", "Questions 40 and 41 refer to the following". */
+export const LEAD_IN_RE = /^(?:\W{0,3})(?:the\s+)?following\s+(?:vignette|passage|case|information|scenario|stem|description)s?\s+(?:applies|apply|relates?|refers?|is\s+for)\s+(?:to\s+)?(?:the\s+)?next\s+(?:\d+|two|three|four|five)\s+(?:items|questions)|^(?:\W{0,3})questions?\s+\d{1,3}\s*(?:and|-|–|through|to)\s*\d{1,3}\s+(?:refer|are\s+based|relate)/i;
+
+/**
+ * A shared vignette introduced at the end of one question ("The following vignette applies to the next 2 items")
+ * belongs to the question after it: move that part of the page to the start of the next question.
+ */
+function moveSharedLeadIns(questions: DetectedQuestion[], byPage: Map<number, PageLines>) {
+  for (let qi = 0; qi + 1 < questions.length; qi++) {
+    const q = questions[qi];
+    for (let si = 0; si < q.segments.length; si++) {
+      const s = q.segments[si];
+      const p = byPage.get(s.page);
+      if (!p) continue;
+      const area = s.rect ?? p.content ?? { x: 0, y: 0, w: 1, h: 1 };
+      const lead = p.lines.find((l) => LEAD_IN_RE.test(l.text) && l.y > area.y + 0.03 && l.y < area.y + area.h - 0.02 && l.x + l.w / 2 > area.x && l.x + l.w / 2 < area.x + area.w);
+      if (!lead) continue;
+      const cut = lead.y - 0.008;
+      const moved: DetectedSegment[] = [{ page: s.page, rect: clampRect({ x: area.x, y: cut, w: area.w, h: area.y + area.h - cut }) }, ...q.segments.slice(si + 1)];
+      s.rect = clampRect({ ...area, h: cut - area.y });
+      q.segments = q.segments.slice(0, si + 1);
+      questions[qi + 1].segments = [...moved, ...questions[qi + 1].segments];
+      break;
+    }
+  }
 }
 
 function clampRect(r: Rect): Rect {

@@ -16,7 +16,7 @@ import { detectCrop, findRadios, highlightedChoice, inkBands, union } from './cr
 /** bump when page processing gains new results; older cached pages are upgraded in the background */
 /** 3: the page trim no longer mistakes dark pictures (CT, x-ray) for toolbars; older trims are re-checked. */
 export const PAGE_VERSION = 3;
-import { coverInk, detectChoices, detectLayout, linesForSegment, matchChoiceLabel, pageLines, readingOrder, type PageLines } from './detect';
+import { coverInk, detectChoices, tidyOcrWords, detectLayout, linesForSegment, matchChoiceLabel, pageLines, readingOrder, type PageLines } from './detect';
 import { ocrCanvas } from './ocr';
 import { saveExam, savePageTexts } from './store';
 import { logError } from './errorLog';
@@ -153,7 +153,7 @@ async function processPageNow(examId: string | null, doc: PdfDoc, page: number, 
     if (!allowOcr) return real ? finish(examId, doc, page, words, 'pdf', 100) : null;
     const v = pg.getViewport({ scale: 1 });
     const canvas = await renderToCanvas(pg, ocrWidth(v.width));
-    const keep = (ws: Word[]) => ws.filter((w) => w.c >= 35 || (w.t.length > 1 && w.c >= 20));
+    const keep = tidyOcrWords;
     let r = await ocrCanvas(canvas);
     let ocrWords = keep(r.words);
     // no answer choices found: page segmentation may have merged the rows of a choice box; try reading the page
@@ -383,6 +383,8 @@ export function applyChoices(exam: Exam, texts: Map<number, PageText>): Question
       out.choices = undefined;
       out.choiceSource = undefined;
     }
+    // no clickable choices: the bubbles must offer every letter the question may have (at least A–E and the key's)
+    if (!out.choices && !q.choiceCountSet) out.choiceCount = Math.max(out.choiceCount, 5, q.answer ? q.answer.charCodeAt(0) - 64 : 0);
     if (!out.answer && q.answerText && found.texts.length) {
       out.answer = resolveAnswerText(q.answerText, found.texts);
       if (out.answer) {
