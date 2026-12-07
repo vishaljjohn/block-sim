@@ -117,7 +117,7 @@ export function SettingsPage() {
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span>Export one exam (its PDF, key and attempts):</span>
-          <select className="field" value={oneExam} onChange={(e) => setOneExam(e.target.value)} data-testid="export-one-select">
+          <select className="field max-w-full" value={oneExam} onChange={(e) => setOneExam(e.target.value)} data-testid="export-one-select">
             <option value="">Choose an exam…</option>
             {(examList ?? []).map((e) => (
               <option key={e.id} value={e.id}>{e.name}</option>
@@ -146,6 +146,7 @@ export function SettingsPage() {
       <div className="text-sm">
         <p>Test Simulator keeps the last 5 automatic safety copies of your history (answers, notes, keys; not the PDFs).</p>
         {snaps && snaps.length > 0 ? (
+          <div className="max-w-full overflow-x-auto">
           <table className="mt-1 border-collapse border border-gray-400" data-testid="snapshots">
             <tbody>
               {snaps.map((s) => (
@@ -174,6 +175,7 @@ export function SettingsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <p className="text-gray-600">No snapshots yet. One is made after each block and once a day.</p>
         )}
