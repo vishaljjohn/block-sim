@@ -13,6 +13,7 @@ const MOON = 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z';
 const TYPE = 'M5 6V4h14v2M12 4v16M9 20h6';
 const LAYOUT = 'M4 4h16v16H4zM4 9h16M9 9v11';
 const PEN = 'M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3zM13.5 7.5l3 3';
+const PAGE = 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7';
 const BOLT = 'M13 2 4 14h7l-1 8 9-12h-7z';
 
 function Section({ icon, title, children }: { icon: string; title: string; children: ReactNode }) {
@@ -106,6 +107,20 @@ export function DisplaySettings() {
             ]}
           />
         </div>
+      </Section>
+      <Section icon={PAGE} title="QUESTIONS">
+        <Seg
+          value={d.questionView}
+          testId="qview"
+          onChange={(v) => set({ questionView: v })}
+          options={[
+            { v: 'image', label: 'Original page', aria: 'Show questions as the original page' },
+            { v: 'text', label: 'Text', aria: 'Show questions as text when possible' },
+          ]}
+        />
+        <p className="mt-2 text-[13px] text-gray-600">
+          {d.questionView === 'image' ? 'Each question is shown exactly as it looks in the PDF.' : 'Questions are shown as text with real answer buttons when the text is sure to match the page. Tables, low-quality scans and unclear choices stay as the original page.'}
+        </p>
       </Section>
       <Section icon={PEN} title="HIGHLIGHTING">
         <Seg

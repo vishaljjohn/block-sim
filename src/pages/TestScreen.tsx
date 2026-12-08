@@ -40,7 +40,7 @@ import { HighlightableText } from '../ui/HighlightableText';
 import { startTicker } from '../lib/ticker';
 import { createSnapshot, markReviewed, patchSettings, saveAttempt, saveExam } from '../lib/store';
 import { go, useElementWidth, useLive } from '../ui/hooks';
-import { QuestionView } from '../ui/QuestionView';
+import { QuestionDisplay } from '../ui/TextQuestionView';
 import { AnswerBox } from '../ui/AnswerBox';
 import { Calculator, LabValues, Modal, NotesPanel } from '../ui/panels';
 import { Check, Cross, IconCalc, IconCheckCircle, IconEnd, IconExit, IconFlag, IconGear, IconGrid, IconLab, IconNext, IconNotes, IconPause, IconPrev } from '../ui/icons';
@@ -756,7 +756,7 @@ export function TestScreen({ attemptId, review, startIndex, startFilter }: { att
                 <div className="flex items-start gap-6 max-sm:flex-wrap">
                   <div className="shrink-0">
                     {exam && question && doc && doc.examId === exam.id && cur && (
-                      <QuestionView
+                      <QuestionDisplay
                         exam={exam}
                         question={question}
                         doc={doc.doc}

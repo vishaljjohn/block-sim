@@ -6,7 +6,7 @@ import { choiceLetters, usesChoiceRegions } from '../lib/layout';
 import { examPdf, type PdfDoc } from '../lib/pdf';
 import { addRedo } from '../lib/store';
 import { fmtDate, go, useElementWidth, useLive } from '../ui/hooks';
-import { QuestionView } from '../ui/QuestionView';
+import { QuestionDisplay } from '../ui/TextQuestionView';
 import { AnswerBox } from '../ui/AnswerBox';
 
 /** Answer missed questions again, blind (no old markings), and log the result for the spaced schedule. */
@@ -112,7 +112,7 @@ export function Redo({ qids }: { qids: string[] }) {
       <div ref={areaRef} className="flex items-start gap-5">
         <div className="shrink-0">
           {doc && doc.id === exam.id && (
-            <QuestionView
+            <QuestionDisplay
               exam={exam}
               question={q}
               doc={doc.doc}

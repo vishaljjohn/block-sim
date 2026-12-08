@@ -123,9 +123,11 @@ export interface Display {
   /** quick: dragging highlights at once; manual: drag selects, then pick a color to apply */
   highlightMode: 'quick' | 'manual';
   highlightColor: HighlightColor;
+  /** 'text': show a question as real text with radio buttons when the app is sure the text is right (opt-in) */
+  questionView: 'image' | 'text';
 }
 
-export const DEFAULT_DISPLAY: Display = { theme: 'light', size: 'M', bold: false, layout: 'board', highlightMode: 'quick', highlightColor: 'yellow' };
+export const DEFAULT_DISPLAY: Display = { theme: 'light', size: 'M', bold: false, layout: 'board', highlightMode: 'quick', highlightColor: 'yellow', questionView: 'image' };
 
 export interface AnswerChange {
   t: number;

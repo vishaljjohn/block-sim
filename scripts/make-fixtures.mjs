@@ -308,13 +308,55 @@ async function fixtureF() {
   return qs;
 }
 
+// ---------- h) text view: a plain question, one with a lab table, one with a picture ----------
+async function fixtureH() {
+  const qs = makeQuestions(3, 5, 77);
+  const k = await textDoc();
+  for (const q of qs) {
+    const page = k.doc.addPage([612, 792]);
+    let y = 730;
+    for (const [j, l] of wrap(k.font, q.stem, 12, 480).entries()) {
+      if (j === 0) page.drawText(`${q.n}.`, { x: 50, y, size: 12, font: k.bold });
+      page.drawText(l, { x: 72, y, size: 12, font: k.font });
+      y -= 16;
+    }
+    y -= 12;
+    if (q.n === 2) {
+      // a made-up lab table: aligned columns of numbers
+      for (const [name, val, unit] of [['Zeta level', '41', 'units/L'], ['Omega count', '7.2', 'k/uL'], ['Theta ratio', '1.9', ''], ['Kappa index', '118', 'mg/dL']]) {
+        page.drawText(name, { x: 90, y, size: 12, font: k.font });
+        page.drawText(val, { x: 300, y, size: 12, font: k.font });
+        if (unit) page.drawText(unit, { x: 360, y, size: 12, font: k.font });
+        y -= 16;
+      }
+      y -= 12;
+    }
+    if (q.n === 3) {
+      // a made-up picture: shaded box with shapes
+      page.drawRectangle({ x: 90, y: y - 160, width: 300, height: 160, color: rgb(0.55, 0.62, 0.7) });
+      page.drawCircle({ x: 180, y: y - 80, size: 45, color: rgb(0.2, 0.25, 0.35) });
+      page.drawRectangle({ x: 260, y: y - 130, width: 90, height: 100, color: rgb(0.85, 0.5, 0.3) });
+      y -= 190;
+    }
+    page.drawText('Which of the following is the most appropriate choice?', { x: 72, y, size: 12, font: k.font });
+    y -= 26;
+    q.choices.forEach((ch, i) => {
+      page.drawText(`${LETTERS[i]}. ${ch}`, { x: 90, y, size: 12, font: k.font });
+      y -= 20;
+    });
+  }
+  fs.writeFileSync(path.join(out, 'h-text-view.pdf'), await k.doc.save());
+  return qs;
+}
+
 const a = await fixtureA();
+const h = await fixtureH();
 await fixtureE(a);
 const f = await fixtureF();
 const b = await fixtureB();
 const c = await fixtureC();
 const d = await fixtureD();
-fs.writeFileSync(path.join(out, 'answers.json'), JSON.stringify({ a: a.map((q) => q.answer), b: b.map((q) => q.answer), c: c.map((q) => q.answer), d: d.map((q) => q.answer), f: f.map((q) => q.answer) }));
+fs.writeFileSync(path.join(out, 'answers.json'), JSON.stringify({ a: a.map((q) => q.answer), b: b.map((q) => q.answer), c: c.map((q) => q.answer), d: d.map((q) => q.answer), f: f.map((q) => q.answer), h: h.map((q) => q.answer) }));
 // a folder of exams, organised like a student's (subject folders, "N Q.pdf" + "NA.pdf")
 const fold = path.join(out, 'exams-folder');
 fs.rmSync(fold, { recursive: true, force: true });

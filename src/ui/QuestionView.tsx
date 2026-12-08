@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { AttemptItem, ChoiceRegion, Exam, Highlight, PageText, Question, Rect, Segment } from '../types';
 import type { PdfDoc } from '../lib/pdf';
 import { segmentRect, usesChoiceRegions } from '../lib/layout';
@@ -6,37 +6,9 @@ import { addWordRange, boxFromDrag, charAt, choiceWords, highlightAt, readingOrd
 import { uid } from '../db';
 import { PageView, type PageApi } from './PageView';
 import { ImageZoom } from './ImageZoom';
-import { detectFigures } from '../lib/figures';
+import { useFigures } from './figures';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_RGBA, HIGHLIGHT_SWATCH, useDisplay } from '../lib/display';
 import type { HighlightColor } from '../types';
-import { renderToCanvas } from '../lib/pdf';
-
-/** Pictures on a page, found once per page and kept in memory. */
-const figureCache = new Map<string, Promise<Rect[]>>();
-function useFigures(examId: string, doc: PdfDoc, page: number, pt: PageText | undefined): Rect[] {
-  const [figs, setFigs] = useState<Rect[]>([]);
-  useEffect(() => {
-    // without the page's words, text would look like pictures: wait until the page has been read
-    if (!pt) return setFigs([]);
-    const key = `${examId}:${page}:${pt.words.length}`;
-    let p = figureCache.get(key);
-    if (!p) {
-      p = (async () => {
-        const c = await renderToCanvas(await doc.getPage(page), 600);
-        const img = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
-        c.width = c.height = 1;
-        return detectFigures({ data: img.data, width: img.width, height: img.height }, pt.words);
-      })().catch(() => []);
-      figureCache.set(key, p);
-    }
-    let live = true;
-    void p.then((f) => live && setFigs(f));
-    return () => {
-      live = false;
-    };
-  }, [examId, doc, page, pt?.words.length]);
-  return figs;
-}
 
 function FigureLayer({ examId, doc, page, pt, api, onOpen }: { examId: string; doc: PdfDoc; page: number; pt: PageText | undefined; api: PageApi; onOpen: (r: Rect) => void }) {
   const figs = useFigures(examId, doc, page, pt).filter((f) => f.x < api.crop.x + api.crop.w && f.x + f.w > api.crop.x && f.y < api.crop.y + api.crop.h && f.y + f.h > api.crop.y);
