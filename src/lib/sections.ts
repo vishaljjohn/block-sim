@@ -157,8 +157,10 @@ export function restartOffsets(nums: (number | null)[]): number[] | null {
 const CASE_RE = /^(\s*(?:Case|Problem)\s*#?\s*)(\d{1,3})(\s*(?:\([^)]{0,20}\))?\s*[:.)])/i;
 // "12C": a key line with the number and its answer letter written together
 const GLUED_RE = /^(\s*)(\d{1,3})([A-J]\s*[.)]?\s*)$/;
+// "12 - C", "12-c", "12 C": a key line with the answer letter after a dash or a space
+const DASH_RE = /^(\s*)(\d{1,3})(\s*(?:[-–—=]\s*|\s+(?=[A-J](?:\s|$)))\(?[A-Ja-j]\)?(?![a-z]).*)$/;
 const startNum = (t: string) => {
-  const c = CASE_RE.exec(t) ?? GLUED_RE.exec(t);
+  const c = CASE_RE.exec(t) ?? GLUED_RE.exec(t) ?? DASH_RE.exec(t);
   if (c) return Number(c[2]);
   const m = START_RE.exec(t);
   return m && /\s[A-Z]/.test(t.slice(m[0].length - 1, m[0].length + 1)) ? Number(m[2]) : null;
@@ -168,8 +170,8 @@ const shiftStart = (t: string, off: number) =>
     ? t
     : CASE_RE.test(t)
       ? t.replace(CASE_RE, (_all, a, n, b) => `${a}${Number(n) + off}${b}`)
-      : GLUED_RE.test(t)
-        ? t.replace(GLUED_RE, (_all, a, n, b) => `${a}${Number(n) + off}${b}`)
+      : GLUED_RE.test(t) || DASH_RE.test(t)
+        ? t.replace(GLUED_RE.test(t) ? GLUED_RE : DASH_RE, (_all, a, n, b) => `${a}${Number(n) + off}${b}`)
         : t.replace(START_RE, (_all, a, n, b) => `${a}${Number(n) + off}${b}`);
 
 /** Shift every line of a multi-section file; lines of a single-section file are returned as they are. */
