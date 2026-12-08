@@ -66,13 +66,9 @@ describe('text view', () => {
     expect(buildTextView({ ...exam, alwaysBubbles: true }, q, texts, new Map()).ok).toBe(false);
     expect(buildTextView(exam, q, new Map(), new Map())).toEqual({ ok: false, reason: 'the page has not been read yet' });
 
-    const low = examOf(pages, 'ocr', 80);
-    expect(buildTextView(low.exam, low.exam.questions[0], low.texts, new Map())).toMatchObject({ ok: false });
-    const good = examOf(pages, 'ocr', 95);
-    expect(buildTextView(good.exam, good.exam.questions[0], good.texts, new Map()).ok).toBe(true);
-    // a high page average with several doubtful words inside the question is still not trusted
-    const shaky = examOf(pages.map((p) => ({ ...p, words: p.words.map((w, i) => (i % 5 === 0 ? { ...w, c: 40 } : w)) })), 'ocr', 95);
-    expect(buildTextView(shaky.exam, shaky.exam.questions[0], shaky.texts, new Map())).toEqual({ ok: false, reason: 'some words were hard to read' });
+    // a scanned page never shows as text, however confident the text recognition was
+    const ocr = examOf(pages, 'ocr', 99);
+    expect(buildTextView(ocr.exam, ocr.exam.questions[0], ocr.texts, new Map())).toEqual({ ok: false, reason: 'the page is a scan or picture' });
   });
 
   it('a PDF whose text is drawn invisibly over a scan is not trusted', async () => {

@@ -119,7 +119,7 @@ export function DisplaySettings() {
           ]}
         />
         <p className="mt-2 text-[13px] text-gray-600">
-          {d.questionView === 'image' ? 'Each question is shown exactly as it looks in the PDF.' : 'Questions are shown as text with real answer buttons when the text is sure to match the page. Tables, low-quality scans and unclear choices stay as the original page.'}
+          {d.questionView === 'image' ? 'Each question is shown exactly as it looks in the PDF.' : 'Questions are shown as text with real answer buttons when the PDF has real text that matches the page. Scans, screenshots, tables and unclear choices stay as the original page.'}
         </p>
       </Section>
       <Section icon={PEN} title="HIGHLIGHTING">

@@ -8,10 +8,6 @@ import { segmentRect, usesChoiceRegions } from './layout';
 import { buildLines, detectColumns, type Line } from './textLines';
 import { choiceWords, isJunkWord, readingOrder } from './highlights';
 
-/** OCR'd pages qualify only when the page reads this well (mean word confidence 0–100) … */
-export const OCR_PAGE_CONF = 90;
-/** … and no word shown (stem or choices) is doubtful */
-export const OCR_WORD_CONF = 75;
 
 export interface TextWord {
   /** index into the page's word array (highlights are stored by these, so they are shared with the image view) */
@@ -111,9 +107,9 @@ export function buildTextView(exam: Exam, q: Question, texts: Map<number, PageTe
     const words = pt.words;
     const { medH } = readingOrder(words);
     const inArea = words.map((w, i) => ({ w, i })).filter(({ w }) => !isJunkWord(w, medH) && inside(w, area));
-    if (pt.source === 'ocr') {
-      if (pt.conf < OCR_PAGE_CONF) return { ok: false, reason: 'the page was read from an image with low confidence' };
-    }
+    // text recognition on a scan misreads even when it scores itself confident (an audit of real files found β read as
+    // "3", µU as "pU", "tendemess"): only a PDF's own text is shown as text
+    if (pt.source !== 'pdf') return { ok: false, reason: 'the page is a scan or picture' };
     if (detectColumns(inArea.map(({ w }) => w)).length) return { ok: false, reason: 'text in columns' };
     // the answer choices on this page (page fractions): pictures and text below them are not part of the question
     const cs = (q.choices ?? []).filter((c) => c.page === seg.page);
@@ -168,10 +164,6 @@ export function buildTextView(exam: Exam, q: Question, texts: Map<number, PageTe
     }
     // leftover label punctuation in front ("。 Relapse") and icons read as a lone symbol at the end ("… &")
     for (const c of choices) c.text = c.text.replace(/^[\s.,:;)\]]+/, '').replace(/(\s+[&@#*•|<>{}[\]_=+~]{1,2})+$/, '').trim();
-    if (pt.source === 'ocr') {
-      const shown = [...lines.flatMap((l) => l.idx), ...[...choice].filter((i) => !iconJunk.has(i) && words[i].y + words[i].h / 2 >= choiceTop - medH && words[i].y + words[i].h / 2 <= choiceBottom)];
-      if (shown.some((i) => words[i].c < OCR_WORD_CONF)) return { ok: false, reason: 'some words were hard to read' };
-    }
     const firstChoiceY = Math.min(...[...choice].map((i) => words[i].y));
     // words under the last choice that are not part of any choice: only test-screen buttons may be left out
     const after = [...choice].filter((i) => words[i].y > choiceBottom + medH * 0.3 && !inFig(words[i]));
