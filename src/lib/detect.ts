@@ -15,7 +15,7 @@ export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RADIO = '(?:[^\\w\\s]{0,2}[O0oQ©®○◯●◉◎@¤][^\\w\\s]{0,2}\\s*(?=\\(?[A-Za-z]\\s?[.)])|[CDGU](?=[A-Z][.)]\\s)|[^\\w\\s]{1,3}\\s*|[(\\[]\\s*[)\\]]\\s*)?';
 // OCR sometimes reads the period after the letter as a comma ("A, Aspirin")
 const CHOICE_RE = new RegExp(`^${RADIO}(?:\\(([A-Za-z0])\\)|([A-Za-z0])\\s?[.):]|([A-Z]),(?=\\s))(?:\\s+|$)(.*)$`);
-const START_RES = [/^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s*(?=\d))?(?:Q(?:uestion)?\s*#?\s*)?(\d{1,3})\s*[.):]\s*(\S.*)?$/i, /^Question\s*#?\s*(\d{1,3})\b(.*)$/i, /^Q\s*(\d{1,3})\b(.*)$/];
+const START_RES = [/^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s*(?=\d))?(?:Q(?:uestion)?\s*#?\s*)?(\d{1,3})\s*(?:[.):]|,(?=\s+[A-Z]))\s*(\S.*)?$/i, /^Question\s*#?\s*(\d{1,3})\b(.*)$/i, /^Q\s*(\d{1,3})\b(.*)$/];
 
 export function matchChoiceLabel(text: string): { letter: string; rest: string } | null {
   const m = CHOICE_RE.exec(text.trim());
@@ -37,6 +37,18 @@ const PURE_LABEL = /^\(?[A-Z][.)]$/;
  *  - labels are kept at any confidence; other words need the usual confidence
  *  - a short token right before a label at the start of a line (the circle itself) is dropped
  */
+/**
+ * Vertical strips (a screenshot's question list down the side, icons) are sometimes read as "words" many lines tall.
+ * One such box joins every line it crosses into one, scrambling the text: drop boxes far taller than the usual line
+ * and taller than they are wide.
+ */
+export function dropTallJunk(words: Word[]): Word[] {
+  if (words.length < 10) return words;
+  const hs = words.map((w) => w.h).sort((a, b) => a - b);
+  const med = hs[Math.floor(hs.length / 2)];
+  return words.filter((w) => !(w.h > Math.max(med * 4, 0.05) && w.h > w.w * 1.5));
+}
+
 export function tidyOcrWords(ws: Word[]): Word[] {
   const fixed = ws.map((w) => {
     const m = GLUED_LABEL.exec(w.t);
@@ -61,7 +73,7 @@ export function tidyOcrWords(ws: Word[]): Word[] {
 export function matchQuestionStart(text: string): number | null {
   // OCR often reads 1 as l, I or |, and 0 as O, in a number at the start of a line
   // a check mark or flag in front of the number read as a letter or digit ("1 44. Item 1 of 2", "Vv 7. A …")
-  const t = text.trim().replace(/^[1lI|vVxXyY¥4*+]{1,2}\s+(?=\d{1,3}[.)]\s)/, '').replace(/^((?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s+)?([\dlI|O]{1,3})(?=[.)]\s)/, (_m, pre: string | undefined, num: string) => (/\d/.test(num) || num.length === 1 ? (pre ?? '') + num.replace(/[lI|]/g, '1').replace(/O/g, '0') : _m));
+  const t = text.trim().replace(/^[1lI|vVxXyY¥4*+]{1,2}\s+(?=\d{1,3}[.)]\s)/, '').replace(/^((?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s+)?([\dlI|O]{1,3})(?=[.),]\s)/, (_m, pre: string | undefined, num: string) => (/\d/.test(num) || num.length === 1 ? (pre ?? '') + num.replace(/[lI|]/g, '1').replace(/O/g, '0') : _m));
   for (const re of START_RES) {
     const m = re.exec(t);
     if (m) {
@@ -83,12 +95,21 @@ export interface PageLines {
   colRight: number[];
   /** content area of the page (auto-crop), if known */
   content: Rect | null;
+  /** text of the lines above the content area (toolbars), for "Item N of M" */
+  header?: string;
   /** share of the page height with ink (pictures count), if known */
   ink?: number;
 }
 
+function itemHint(p: PageLines): RegExpExecArray | null {
+  return p.lines.map((l) => ITEM_OF_RE.exec(l.text)).find(Boolean) ?? (p.header ? ITEM_OF_RE.exec(p.header) : null);
+}
+
 export function pageLines(page: number, words: Word[], content: Rect | null = null): PageLines {
-  const lines = buildLines(words).filter((l) => !content || inside(l, content, 0.5));
+  const all = buildLines(words);
+  const lines = all.filter((l) => !content || inside(l, content, 0.5));
+  // page furniture above the content area (a screenshot's toolbar): kept only to read "Item N of M" from it
+  const header = content ? all.filter((l) => l.y + l.h / 2 < content.y).map((l) => l.text).join(' | ') : '';
   const cols = new Map<number, { l: number; r: number }>();
   for (const l of lines) {
     const c = cols.get(l.column) ?? { l: 1, r: 0 };
@@ -99,7 +120,7 @@ export function pageLines(page: number, words: Word[], content: Rect | null = nu
   const n = Math.max(0, ...lines.map((l) => l.column + 1));
   const colLeft = Array.from({ length: n }, (_, i) => cols.get(i)?.l ?? 0);
   const colRight = Array.from({ length: n }, (_, i) => cols.get(i)?.r ?? 1);
-  return { page, words, lines, colLeft, colRight, content };
+  return { page, words, lines, colLeft, colRight, content, header };
 }
 
 function inside(r: Rect, c: Rect, frac: number): boolean {
@@ -396,6 +417,8 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
     y: number;
     n: number | null;
     kind: 'num' | 'hint' | 'choices';
+    /** a number alone on its line above the stem ("18"): could also be a page number, so it scores a little less */
+    bare?: boolean;
   }
   const perPage: Cand[][] = [];
   let textPages = 0;
@@ -404,15 +427,27 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
     if (p.lines.length >= 1) {
       textPages++;
       const ordered = [...p.lines].sort((a, b) => a.column - b.column || a.y - b.y);
-      for (const l of ordered) {
-        const n = matchQuestionStart(l.text);
-        if (n == null) continue;
+      for (let li = 0; li < ordered.length; li++) {
+        const l = ordered[li];
         if (l.x > (p.colLeft[l.column] ?? 0) + 0.06) continue;
-        cands.push({ page: p.page, column: l.column, y: l.y, n, kind: 'num' });
+        const n = matchQuestionStart(l.text);
+        if (n != null) {
+          cands.push({ page: p.page, column: l.column, y: l.y, n, kind: 'num' });
+          continue;
+        }
+        const bare = /^(\d{1,3})$/.exec(l.text.trim());
+        const below = ordered[li + 1];
+        if (bare && below && below.column === l.column && below.y - (l.y + l.h) < l.h * 2 && below.text.length > 30 && /^[A-Z]/.test(below.text))
+          cands.push({ page: p.page, column: l.column, y: l.y, n: parseInt(bare[1], 10), kind: 'num', bare: true });
       }
       const top = Math.min(...p.lines.map((l) => l.y));
-      const hint = p.lines.map((l) => ITEM_OF_RE.exec(l.text)).find(Boolean);
-      if (hint) cands.push({ page: p.page, column: 0, y: top, n: parseInt(hint[1], 10), kind: 'hint' });
+      const hint = itemHint(p);
+      if (hint) {
+        cands.push({ page: p.page, column: 0, y: top, n: parseInt(hint[1], 10), kind: 'hint' });
+        // "item20of50" may be item 2 (see hintNumber): offer both readings, the numbering decides
+        const n = parseInt(hint[1], 10);
+        if (n >= 10 && n % 10 === 0) cands.push({ page: p.page, column: 0, y: top, n: n / 10, kind: 'hint' });
+      }
       if (detectChoices(p.lines, p.page, null, p.words).choices.length >= 3) cands.push({ page: p.page, column: 0, y: top, n: null, kind: 'choices' });
     }
     perPage.push(cands);
@@ -420,13 +455,18 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
 
   // 2. the best numbering: 1, 2, 3… in page order, allowing an unreadable number now and then.
   //    Dynamic programming over (page, last number) so one stray "1." can never derail the rest.
-  type State = { score: number; prev: State | null; starts: Start[]; last: number; qChoices: boolean };
+  // fresh: the current question started on a page with no choices (its stem) and has not shown its choices yet
+  type State = { score: number; prev: State | null; starts: Start[]; last: number; qChoices: boolean; fresh?: boolean };
   // qChoices: the current question already showed its answer choices, so a new set of choices means a new question
   let states = new Map<string, State>([['0:1', { score: 0, prev: null, starts: [], last: 0, qChoices: true }]]);
   // when the questions are numbered, a set of choices with no number (an explanation that repeats the choices)
   // must not count as a new question; it may still stand in for a number that could not be read
   const numberedPages = perPage.filter((cs) => cs.some((c) => c.kind === 'num')).length;
-  const choiceStartScore = numberedPages >= Math.max(3, textPages * 0.15) ? 0.3 : 0.8;
+  const unnumbered = numberedPages < Math.max(3, textPages * 0.15);
+  const choiceStartScore = unnumbered ? 0.8 : 0.3;
+  // screenshots with no question numbers at all and no explanations in between: a page with no choices after a
+  // complete question is the next question's stem
+  const stemPages = !opts.inlineAnswers && numberedPages <= textPages * 0.05 && textPages >= 6;
   for (let pi = 0; pi < pages.length; pi++) {
     const cands = perPage[pi];
     const pageChoices = cands.some((c) => c.kind === 'choices');
@@ -442,8 +482,10 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
       const nums = cands.filter((c) => c.kind === 'num').map((c) => c.n);
       const at = nums.indexOf(st.last);
       const repeat = st.last > 0 && at >= 0 && nums.indexOf(st.last + 1) > at ? 0.9 : 0;
+      // a question that started on its stem page shows its choices on this page: that is the expected shape
+      const shape = st.fresh && pageChoices ? 0.15 : 0;
       // A: this page starts no question (it continues the current one)
-      keep({ ...st, score: st.score + repeat, prev: st, starts: [], qChoices: st.qChoices || pageChoices });
+      keep({ ...st, score: st.score + repeat + shape, prev: st, starts: [], qChoices: st.qChoices || pageChoices, fresh: st.fresh && !pageChoices });
       // B: numbered starts on this page in reading order: last+1, last+2, …
       let last = st.last;
       const taken: Start[] = [];
@@ -455,7 +497,7 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
           last = c.n;
           // a hair more for earlier pages: when a number is printed on two pages (a two-part item repeats the first
           // part), the question starts where it first appears
-          score += 1 - pi * 1e-6;
+          score += (c.bare ? 0.8 : 1) - pi * 1e-6;
         } else if (c.n === last + 2 && taken.length === 0) {
           // one question number was unreadable (it is counted, but scores less)
           taken.push({ page: c.page, column: c.column, y: c.y, n: c.n, hint: false });
@@ -471,11 +513,17 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
       if (taken.length) keep({ score, prev: st, starts: taken, last, qChoices: pageChoices });
       if (taken.length) continue;
       // C: an "Item N of M" header starts the next question
-      const hint = cands.find((c) => c.kind === 'hint');
-      if (hint && hint.n === st.last + 1) keep({ score: st.score + 0.9, prev: st, starts: [{ page: hint.page, column: 0, y: hint.y, n: hint.n, hint: true }], last: hint.n, qChoices: pageChoices });
+      const hint = cands.find((c) => c.kind === 'hint' && c.n === st.last + 1);
+      if (hint) keep({ score: st.score + 0.9, prev: st, starts: [{ page: hint.page, column: 0, y: hint.y, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: pageChoices });
       // D: a new full set of choices after the current question already had its choices (unnumbered screenshots)
       const ch = cands.find((c) => c.kind === 'choices');
       if (ch && st.qChoices) keep({ score: st.score + choiceStartScore, prev: st, starts: [{ page: ch.page, column: 0, y: ch.y, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: true });
+      // E: unnumbered screenshots: a page of text with no choices after a question that showed its choices is the
+      // next question's stem (its choices follow on the next page)
+      if (!ch && st.qChoices && stemPages && pages[pi].lines.length >= 3) {
+        const top = Math.min(...pages[pi].lines.map((l) => l.y));
+        keep({ score: st.score + 0.2, prev: st, starts: [{ page: pages[pi].page, column: 0, y: top, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: false, fresh: true });
+      }
     }
     // keep the state space small
     states = new Map([...next.entries()].sort((a, b) => b[1].score - a[1].score).slice(0, 60));
@@ -530,11 +578,17 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
       // (labels inside a picture, like ECG leads or "R" / "L", are not text of the previous question: that needs a
       // sentence, a question mark or an answer choice)
       // a page whose own "Item N of M" header names the question starting on it belongs wholly to that question
-      const pageHint = p.lines.map((l) => ITEM_OF_RE.exec(l.text)).find(Boolean);
+      const pageHint = itemHint(p);
       const ownPage = !!first && !!pageHint && parseInt(pageHint[1], 10) === first.n;
       const textAbove = first && !ownPage
         ? p.lines.filter((l) => (ncols === 1 || l.column === c) && l.y + l.h <= first.y - 0.004).filter((l, _, all) => all.length > 6 || l.text.trim().split(/\s+/).length >= 5 || /\?\s*$/.test(l.text) || !!matchChoiceLabel(l.text))
         : [];
+      // numbering starts at 2 with real text above it: question 1 is there, its number unreadable (a small picture
+      // of the question, a smudge). Without it every later question would be numbered one too low.
+      if (!st.cur && first && first.n === 2 && questions.length === 0 && textAbove.length >= 2) {
+        st.cur = { number: 1, segments: [] };
+        questions.push(st.cur);
+      }
       if (st.cur && (!first || textAbove.length > 0)) {
         const y1 = first ? first.y - PAD : bottom;
         if (y1 - colTop > 0.01) st.cur.segments.push({ page: p.page, rect: clampRect(colRect(c, Math.max(top, colTop - PAD), y1)) });

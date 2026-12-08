@@ -4,6 +4,7 @@
  */
 import { createWorker, OEM, PSM, type Worker as TWorker } from 'tesseract.js';
 import type { Word } from '../types';
+import { dropTallJunk } from './detect';
 
 const VENDOR = import.meta.env.BASE_URL + 'vendor/tesseract/';
 const MAX = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
@@ -81,13 +82,18 @@ export async function ocrCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, mod
           for (const wd of l.words) {
             const t = wd.text.trim();
             if (!t) continue;
-            // use the line's box for height so every word on a line lines up for highlighting
-            const y0 = Math.min(wd.bbox.y0, l.bbox.y0 + (l.bbox.y1 - l.bbox.y0) * 0.1);
-            const y1 = Math.max(wd.bbox.y1, l.bbox.y1 - (l.bbox.y1 - l.bbox.y0) * 0.1);
+            // use the line's box for height so every word on a line lines up for highlighting, unless the "line" spans
+            // several rows (a column of choice labels read as one line): then each word keeps its own box
+            const lh = l.bbox.y1 - l.bbox.y0;
+            const wh = wd.bbox.y1 - wd.bbox.y0;
+            const useLine = lh <= Math.max(wh, 1) * 1.8;
+            const y0 = useLine ? Math.min(wd.bbox.y0, l.bbox.y0 + lh * 0.1) : wd.bbox.y0;
+            const y1 = useLine ? Math.max(wd.bbox.y1, l.bbox.y1 - lh * 0.1) : wd.bbox.y1;
             words.push({ t, x: wd.bbox.x0 / W, y: y0 / H, w: (wd.bbox.x1 - wd.bbox.x0) / W, h: (y1 - y0) / H, c: Math.round(wd.confidence) });
           }
-    const conf = words.length ? words.reduce((s, x) => s + x.c, 0) / words.length : 0;
-    return { words, conf };
+    const kept = dropTallJunk(words);
+    const conf = kept.length ? kept.reduce((s, x) => s + x.c, 0) / kept.length : 0;
+    return { words: kept, conf };
   } finally {
     release(slot);
   }

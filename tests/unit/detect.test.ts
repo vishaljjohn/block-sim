@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { detectChoices, detectLayout, matchChoiceLabel, matchQuestionStart, pageLines, tidyOcrWords } from '../../src/lib/detect';
+import { detectChoices, detectLayout, matchChoiceLabel, matchQuestionStart, pageLines, tidyOcrWords, dropTallJunk } from '../../src/lib/detect';
 import { detectCrop } from '../../src/lib/crop';
-import { buildLines } from '../../src/lib/textLines';
+import { buildLines, dropSideList } from '../../src/lib/textLines';
 import type { Word } from '../../src/types';
 import { pdfPages } from './fixtures.test';
 import fs from 'node:fs';
@@ -405,5 +405,37 @@ describe('last choice label lost to OCR', () => {
   it('text further down the page is not a choice', () => {
     const ws = words([...stem, [0.06, 0.2, 'A) One'], [0.06, 0.24, 'B) Two'], [0.06, 0.28, 'C) Three'], [0.05, 0.45, 'An invented note far below']]);
     expect(detectChoices(pageLines(1, ws).lines, 1, null, ws).choices.length).toBe(3);
+  });
+});
+
+describe('scanned screenshots', () => {
+  const q = (n: number, y = 0.1): [number, number, string][] => [[0.05, y, `${n}. A made-up stem for question ${n} goes here?`], [0.06, y + 0.05, 'A) Yes'], [0.06, y + 0.08, 'B) No'], [0.06, y + 0.11, 'C) Maybe']];
+  it('a box many lines tall (a side strip read as one word) is dropped', () => {
+    const ws = words(q(1));
+    const junk = { t: '+', x: 0.3, y: 0.05, w: 0.01, h: 0.3, c: 40 };
+    expect(dropTallJunk([...ws, ...ws, junk])).not.toContainEqual(junk);
+  });
+  it('a numbered question list down the left edge is dropped', () => {
+    const side = Array.from({ length: 8 }, (_, i) => ({ t: String(i + 1), x: 0.01, y: 0.1 + i * 0.03, w: 0.015, h: 0.015, c: 90 }));
+    const kept = dropSideList([...side, ...words([[0.1, 0.1, 'Correct Answer: B.']])]);
+    expect(kept.map((w) => w.t).join(' ')).toBe('Correct Answer: B.');
+  });
+  it('"4," and a number alone above the stem start questions', () => {
+    expect(matchQuestionStart('4, A previously healthy made-up man')).toBe(4);
+    expect(matchQuestionStart('4, 5 and 6 are invented')).toBeNull();
+    const p1 = words([...q(1), ...q(2, 0.4)]);
+    const p2 = words([[0.05, 0.1, '3'], [0.05, 0.13, 'A made-up stem for question three goes on here?'], [0.06, 0.18, 'A) Yes'], [0.06, 0.21, 'B) No'], [0.06, 0.24, 'C) Maybe']]);
+    const lay = detectLayout([pageLines(1, p1), pageLines(2, p2)]);
+    expect(lay.questions.map((x) => `${x.number}:${x.segments.map((s) => s.page).join('+')}`)).toEqual(['1:1', '2:1', '3:2']);
+  });
+  it('question 1 whose number cannot be read is still question 1', () => {
+    const p1 = words([[0.05, 0.05, 'An invented first question set as a small picture'], [0.05, 0.08, 'with its made-up choices too small to read well'], ...q(2, 0.3)]);
+    const lay = detectLayout([pageLines(1, p1), pageLines(2, words(q(3)))]);
+    expect(lay.questions.map((x) => x.number)).toEqual([1, 2, 3]);
+  });
+  it('"Item N of M" read from the toolbar above the cropped content', () => {
+    const page = (n: number) => pageLines(n, [...words([[0.05, 0.02, `item${n}0f50 Mark`]]), ...words([[0.05, 0.2, 'An invented stem with no printed number at all?'], [0.06, 0.25, 'A) Yes'], [0.06, 0.28, 'B) No'], [0.06, 0.31, 'C) Maybe']])], { x: 0, y: 0.1, w: 1, h: 0.9 });
+    const lay = detectLayout([1, 2, 3].map(page));
+    expect(lay.questions.length).toBe(3);
   });
 });

@@ -39,13 +39,14 @@ const PAIR_RE = new RegExp(`^(?:Q(?:uestion)?\\.?\\s*|#\\s*)?(\\d{1,3})\\s*(?:[.
 const STEM_RE = /^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?|[VvXxYy¥4]{1,2}(?=\s?\d{1,2}\s?\.))\s*(?=\d))?(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*(?:[.):](?![\d,])|\s[-–—]\s)\s*(.*)$/i; // "36.9°C" is a number, not item 36
 const BARE_NUM_RE = /^(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*[.):]?$/i;
 export const ANSWER_RE = new RegExp(
-  `^[•*\\-\\s]*(?:the\\s+)?(?:correct\\s*answers?|right\\s*answer|correct\\s*choice|correct\\s*response|answer|ans|key)\\.?\\s*(?:is|was)?\\s*[:=${DASH}]?\\s*\\(?([A-Za-z])\\)?(?=$|[\\s.,;:)${DASH}])\\s*[.):,;${DASH}]?\\s*(.*)$`,
+  `^(?:\\S{1,3}\\s+(?=correct\\s*answer))?[•*\\-\\s]*(?:the\\s+)?(?:correct\\s*answers?|right\\s*answer|correct\\s*choice|correct\\s*response|answer|ans|key)\\.?\\s*(?:is|was)?\\s*[:=${DASH}]?\\s*\\(?([A-Za-z])\\)?(?=$|[\\s.,;:)${DASH}])\\s*[.):,;${DASH}]?\\s*(.*)$`,
   'i',
 );
 const ANSWER_TEXT_RE = /^[•*\-\s]*(?:the\s+)?(?:correct\s*answer|right\s*answer|answer)\s*(?:is\s*:?|[:=])\s*(.{3,})$/i;
 // "Item 2 of 50" page headers; OCR often mangles the end ("Item 2 of f 50", "Item 2 of §", "Item 4 o'"), so the
 // total is optional, but "of" must not start a sentence ("question 5 of the …")
-export const ITEM_OF_RE = /\b(?:item|question|q)\s*[:#]?\s*(\d{1,3})\s+(?:of|0f|ot|o')(?![A-Za-z])(?!\s+[a-z]{2})(?:\s*\S?\s*(\d{1,3})\b)?/i;
+// Spaces can be lost too ("item250f50" is item 25 of 50: "of" read as "0f" is far more common than a lost "o").
+export const ITEM_OF_RE = /\b(?:[Il1|tf]?tem|question|q)\s*[:#]?\s*(?:[a-z]{1,3}\s+(?=\d))?(\d{1,3}?)\s*(?:of|0f|ot|o')(?![A-Za-z])(?!\s+[a-z]{2})(?:\s*(?:[^\s\d]\s*)?(\d{1,3})\b)?/i;
 const TAG_LINE_RE = /^(.*?[A-Za-z].*?)\s*[:\-–—]\s*((?:\d{1,3}\s*,\s*)+\d{1,3})\s*,?\s*$/;
 const AFTER_LETTER_OK = new RegExp(`^\\s*(?:$|[.),:;|${DASH}])`);
 
@@ -186,6 +187,17 @@ function fillGaps(k: ParsedKey, lines: KeyLine[]): void {
   if (added.length) k.entries = [...k.entries, ...added].sort((a, b) => a.n - b.n);
 }
 
+/**
+ * The item number of an "Item N of M" header that fits the sequence. OCR can double the "o" of "of" into "0o"
+ * ("item20of50" for "Item 2 of 50"), so a number ending in 0 that does not fit is tried without that 0.
+ */
+export function hintNumber(m: RegExpExecArray, fits: (n: number) => boolean): number | null {
+  const n = parseInt(m[1], 10);
+  if (fits(n)) return n;
+  if (n >= 10 && n % 10 === 0 && fits(n / 10)) return n / 10;
+  return null;
+}
+
 const INCORRECT_RE = /(?:\b[Ii]ncorrect\s+[Aa]nswers?\s*[:;.]?|^\s*[:;])\s*((?:[A-Z|]\s*,?\s*(?:and\s+|&\s*)?){2,})/;
 /**
  * "Incorrect Answers: A, B, C, and D." with no readable "Correct Answer" line: the answer is the one letter left out
@@ -309,9 +321,10 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
     }
     const hint = ITEM_OF_RE.exec(text);
     if (hint) {
-      const n = parseInt(hint[1], 10);
       const curN = cur ? (cur as Work).n : startAt - 1;
-      if (n > curN && n <= lastN() + 6 && !seen.has(n)) pendingHint = n;
+      const fits = (n: number) => n > curN && n <= lastN() + 6 && !seen.has(n);
+      const n = hintNumber(hint, fits);
+      if (n != null) pendingHint = n;
       // the hint is page furniture, never explanation text
       text = text.replace(ITEM_OF_RE, '').trim();
       // what is left may still be a question number ("3. Item 1 of 2" in a two-question set)
