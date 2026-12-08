@@ -18,7 +18,7 @@ function pairs(): Pair[] {
   for (const d of fs.readdirSync(ROOT).filter((x) => !x.startsWith('.')).sort()) {
     const files = fs.readdirSync(path.join(ROOT, d));
     for (const f of files) {
-      const m = /^(\d+)\s*Q\.pdf$/i.exec(f);
+      const m = /^(\d+)\s*Q\.(?:pdf|pptx)$/i.exec(f);
       if (!m) continue;
       const a = files.find((x) => new RegExp(`^${m[1]}\\s*A\\.pdf$`, 'i').test(x));
       out.push({ id: `${d.split(' ')[0]}-${m[1]}`, q: path.join(ROOT, d, f), a: a ? path.join(ROOT, d, a) : null });

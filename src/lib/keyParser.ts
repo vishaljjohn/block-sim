@@ -360,10 +360,13 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
       continue;
     }
 
-    const s = STEM_RE.exec(text) ?? BARE_NUM_RE.exec(text);
+    const stem = STEM_RE.exec(text);
+    const s = stem ?? BARE_NUM_RE.exec(text);
     if (s) {
       const n = parseInt(s[1], 10);
-      if (!pairMode && accept(n, line)) {
+      // a lone number ("3") is often OCR noise from a scrolled screenshot: only the exact next number counts
+      const bareOk = !!stem || n === expected() || n === pendingHint;
+      if (!pairMode && bareOk && accept(n, line)) {
         if (pairMode == null) pairMode = false;
         const w = open(n, '', line, true);
         const rest = (s[2] ?? '').trim();

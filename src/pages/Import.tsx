@@ -65,7 +65,22 @@ export function ImportPage() {
     } else if (ext === 'docx') {
       setMaking('Reading the Word file…');
       await fromBlocks(await docxToBlocks(await f.arrayBuffer()).catch((e) => { setMaking(''); throw e; }), base, 'Word file');
-    } else if (ext === 'doc') setErr('Old Word files (.doc) cannot be read. In Word, choose File → Save As → Word Document (.docx), then choose that file.');
+    } else if (ext === 'pptx') {
+      setErr('');
+      setMaking('Reading the PowerPoint file…');
+      try {
+        const { pptxToPdf } = await import('../lib/pptx');
+        const font = await fetch(`${import.meta.env.BASE_URL}vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf`).then((r) => r.arrayBuffer());
+        const bytes = await pptxToPdf(await f.arrayBuffer(), base, font);
+        setMade('PowerPoint file');
+        setFile(new File([bytes as BlobPart], base + '.pdf', { type: 'application/pdf' }));
+      } catch (e) {
+        setErr('Could not read the PowerPoint file: ' + String((e as Error)?.message ?? e));
+      } finally {
+        setMaking('');
+      }
+    } else if (ext === 'ppt') setErr('Old PowerPoint files (.ppt) cannot be read. In PowerPoint, choose File → Save As → PowerPoint Presentation (.pptx), then choose that file.');
+    else if (ext === 'doc') setErr('Old Word files (.doc) cannot be read. In Word, choose File → Save As → Word Document (.docx), then choose that file.');
     else await fromBlocks(textToBlocks(await f.text()), base, 'text file');
   };
 
@@ -205,11 +220,11 @@ export function ImportPage() {
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
         </div>
         {qsrc === 'pdf' ? (
-          <input ref={inputRef} type="file" accept="application/pdf,.pdf" data-testid="question-file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickAny(f); }} aria-label="Question PDF" />
+          <input ref={inputRef} type="file" accept="application/pdf,.pdf,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" data-testid="question-file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickAny(f); }} aria-label="Question PDF" />
         ) : (
           <input type="file" accept=".docx,.txt,.text,.md,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-testid="question-doc" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickAny(f); }} aria-label="Word or text file" />
         )}
-        <div className="mt-1 text-gray-600">{qsrc === 'pdf' ? 'Choose the PDF with the questions, or drop it here.' : 'Choose a Word (.docx) or text (.txt) file, or drop it here. Pictures in Word files are kept.'}</div>
+        <div className="mt-1 text-gray-600">{qsrc === 'pdf' ? 'Choose the PDF (or PowerPoint .pptx) with the questions, or drop it here.' : 'Choose a Word (.docx) or text (.txt) file, or drop it here. Pictures in Word files are kept.'}</div>
         {making && <div className="mt-2" data-testid="making">{making}</div>}
         {doc && file && (
           <div className="mt-2 font-bold" data-testid="pdf-info">
