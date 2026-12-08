@@ -463,6 +463,14 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
   // must not count as a new question; it may still stand in for a number that could not be read
   const numberedPages = perPage.filter((cs) => cs.some((c) => c.kind === 'num')).length;
   const unnumbered = numberedPages < Math.max(3, textPages * 0.15);
+  // "Item N of 50" headers give the number of questions: an unnumbered start never goes past it
+  const totals = new Map<number, number>();
+  for (const p of pages) {
+    const t = itemHint(p)?.[2];
+    if (t) totals.set(Number(t), (totals.get(Number(t)) ?? 0) + 1);
+  }
+  const topTotal = [...totals.entries()].sort((a, b) => b[1] - a[1])[0];
+  const maxN = topTotal && topTotal[1] >= 3 && topTotal[1] >= pages.length * 0.2 ? topTotal[0] : Infinity;
   const choiceStartScore = unnumbered ? 0.8 : 0.3;
   // screenshots with no question numbers at all and no explanations in between: a page with no choices after a
   // complete question is the next question's stem
@@ -511,16 +519,19 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
         }
       }
       if (taken.length) keep({ score, prev: st, starts: taken, last, qChoices: pageChoices });
-      if (taken.length) continue;
+      // a page that prints the current question's number again continues it: no unnumbered start here
+      const repeatsCurrent = cands.some((c) => c.kind === 'num' && c.n === st.last);
+      // a number in sequence beats a header; a skipped or re-synced number does not (the header may be right)
+      if (taken.length && taken[0].n === st.last + 1) continue;
       // C: an "Item N of M" header starts the next question
       const hint = cands.find((c) => c.kind === 'hint' && c.n === st.last + 1);
       if (hint) keep({ score: st.score + 0.9, prev: st, starts: [{ page: hint.page, column: 0, y: hint.y, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: pageChoices });
       // D: a new full set of choices after the current question already had its choices (unnumbered screenshots)
       const ch = cands.find((c) => c.kind === 'choices');
-      if (ch && st.qChoices) keep({ score: st.score + choiceStartScore, prev: st, starts: [{ page: ch.page, column: 0, y: ch.y, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: true });
+      if (ch && st.qChoices && !taken.length && st.last < maxN) keep({ score: st.score + choiceStartScore, prev: st, starts: [{ page: ch.page, column: 0, y: ch.y, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: true });
       // E: unnumbered screenshots: a page of text with no choices after a question that showed its choices is the
       // next question's stem (its choices follow on the next page)
-      if (!ch && st.qChoices && stemPages && pages[pi].lines.length >= 3) {
+      if (!ch && st.qChoices && stemPages && !repeatsCurrent && !taken.length && st.last < maxN && pages[pi].lines.length >= 3) {
         const top = Math.min(...pages[pi].lines.map((l) => l.y));
         keep({ score: st.score + 0.2, prev: st, starts: [{ page: pages[pi].page, column: 0, y: top, n: st.last + 1, hint: true }], last: st.last + 1, qChoices: false, fresh: true });
       }
@@ -623,7 +634,7 @@ export function detectLayout(pages: PageLines[], opts: { inlineAnswers?: boolean
 }
 
 /** "The following vignette applies to the next 2 items", "Questions 40 and 41 refer to the following". */
-export const LEAD_IN_RE = /^(?:\W{0,3})(?:the\s+)?following\s+(?:vignette|passage|case|information|scenario|stem|description)s?\s+(?:applies|apply|relates?|refers?|is\s+for)\s+(?:to\s+)?(?:the\s+)?next\s+(?:\d+|two|three|four|five)\s+(?:items|questions)|^(?:\W{0,3})questions?\s+\d{1,3}\s*(?:and|-|–|through|to)\s*\d{1,3}\s+(?:refer|are\s+based|relate)/i;
+export const LEAD_IN_RE = /^(?:\W{0,3})(?:the\s+)?following\s+(?:vignette|passage|case|information|scenario|stem|description)s?\s+(?:applies|apply|relates?|refers?|is\s+for)\s+(?:to\s+)?(?:the\s+)?next\s+(?:\d+|two|three|four|five)\s+(?:items|questions)|^(?:\W{0,3})questions?\s+\d{1,3}\s*(?:and|-|–|through|to)\s*\d{1,3}\s+(?:refer|are\s+based|relate)|^(?:\W{0,3})(?:the\s+)?(?:response|answer)\s+options\s+for\s+the\s+next\s+(?:\d+|two|three|four|five)\s+items|^(?:\W{0,3})for\s+each\s+(?:patient|child|woman|man|person|item|question|description)\b.{0,80}?\bselect\s+the\b/i;
 
 /**
  * A shared vignette introduced at the end of one question ("The following vignette applies to the next 2 items")
@@ -637,8 +648,16 @@ function moveSharedLeadIns(questions: DetectedQuestion[], byPage: Map<number, Pa
       const p = byPage.get(s.page);
       if (!p) continue;
       const area = s.rect ?? p.content ?? { x: 0, y: 0, w: 1, h: 1 };
-      const lead = p.lines.find((l) => LEAD_IN_RE.test(l.text) && l.y > area.y + 0.03 && l.y < area.y + area.h - 0.02 && l.x + l.w / 2 > area.x && l.x + l.w / 2 < area.x + area.w);
+      // a lead-in at the very top of a later page (a matching set's shared option list above the next stem) takes
+      // the whole segment with it; on the question's first page it must be below the question's own start
+      const minY = si === 0 ? area.y + 0.03 : area.y - 0.01;
+      const lead = p.lines.find((l) => LEAD_IN_RE.test(l.text) && l.y > minY && l.y < area.y + area.h - 0.02 && l.x + l.w / 2 > area.x && l.x + l.w / 2 < area.x + area.w);
       if (!lead) continue;
+      if (si > 0 && lead.y - area.y < 0.03) {
+        questions[qi + 1].segments = [...q.segments.slice(si), ...questions[qi + 1].segments];
+        q.segments = q.segments.slice(0, si);
+        break;
+      }
       const cut = lead.y - 0.008;
       const moved: DetectedSegment[] = [{ page: s.page, rect: clampRect({ x: area.x, y: cut, w: area.w, h: area.y + area.h - cut }) }, ...q.segments.slice(si + 1)];
       s.rect = clampRect({ ...area, h: cut - area.y });
