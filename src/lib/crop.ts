@@ -202,17 +202,31 @@ export function detectCrop(px: Pixels, words: Word[] = []): Rect {
   // x-ray, CT or photo is never trimmed away; thin strips and colored toolbars stay out
   {
     const content = new Uint8Array(H);
+    const paleRow = new Uint8Array(H);
     for (let y = 0; y < H; y++) {
-      if (y >= y0 && y <= y1) continue;
       let n = 0;
+      // pale pictures (a blood smear, a rash, skin) have no dark pixels: count tinted pixels and how often the row
+      // switches between tint and white; a textured row is a picture, a flat gray panel or light toolbar is not
+      let tint = 0;
+      let flips = 0;
+      let prev = false;
       for (let x = cA; x <= cB; x++) {
         const i = (y * W + x) * 4;
         const r0 = data[i];
         const g0 = data[i + 1];
         const b0 = data[i + 2];
-        if (lum(data, i) < 150 && Math.max(r0, g0, b0) - Math.min(r0, g0, b0) < 45) n++;
+        const l = lum(data, i);
+        if (l < 150 && Math.max(r0, g0, b0) - Math.min(r0, g0, b0) < 45) n++;
+        const t = l < 235;
+        if (t) tint++;
+        if (t !== prev) flips++;
+        prev = t;
       }
-      content[y] = !isBar(y) && n > (cB - cA + 1) * 0.02 ? 1 : 0;
+      const cw = cB - cA + 1;
+      const pale = tint > cw * 0.04 && tint < cw * 0.85 && flips >= 12;
+      paleRow[y] = !isBar(y) && pale ? 1 : 0;
+      if (y >= y0 && y <= y1) continue;
+      content[y] = !isBar(y) && (n > cw * 0.02 || pale) ? 1 : 0;
     }
     const grow = (from: number, dir: 1 | -1) => {
       // walk away from the area across small blank gaps; keep a run only if it is picture-sized
@@ -242,6 +256,36 @@ export function detectCrop(px: Pixels, words: Word[] = []): Rect {
       y0 = Math.min(y0, up);
       y1 = Math.max(y1, down);
     }
+    // a pale picture running past the side of the text: widen to its tinted runs (4px or more, so a thin border line
+    // does not count), when enough rows (picture-sized) reach out
+    const run = (y: number, from: number, to: number, dir: 1 | -1) => {
+      let far = -1;
+      let len = 0;
+      let gap = 0;
+      for (let x = from; dir > 0 ? x <= to : x >= to; x += dir) {
+        if (lum(data, (y * W + x) * 4) < 235) {
+          len++;
+          gap = 0;
+          if (len >= 4) far = x;
+        } else {
+          len = 0;
+          if (++gap > W * 0.08) break;
+        }
+      }
+      return far;
+    };
+    const rights: number[] = [];
+    const lefts: number[] = [];
+    for (let y = y0; y <= y1; y++) {
+      if (!paleRow[y]) continue;
+      const r0 = run(y, x1 + 1, cB, 1);
+      if (r0 > x1) rights.push(r0);
+      const l0 = run(y, x0 - 1, cA, -1);
+      if (l0 >= 0 && l0 < x0) lefts.push(l0);
+    }
+    const picRows = H * 0.04;
+    if (rights.length > picRows) x1 = Math.max(x1, rights.sort((a, b) => a - b)[Math.floor(rights.length * 0.9)]);
+    if (lefts.length > picRows) x0 = Math.min(x0, lefts.sort((a, b) => a - b)[Math.floor(lefts.length * 0.1)]);
   }
   let r: Rect = { x: x0 / W, y: y0 / H, w: (x1 - x0 + 1) / W, h: (y1 - y0 + 1) / H };
   // include words found by OCR / the PDF that sit inside the band

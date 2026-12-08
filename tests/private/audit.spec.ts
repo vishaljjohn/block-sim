@@ -45,7 +45,7 @@ test.skip(!process.env.AUDIT, 'local only');
 
 for (const p of pairs()) {
   test(`audit ${p.id}`, async ({ page }) => {
-    test.setTimeout(60 * 60_000);
+    test.setTimeout((Number(process.env.IMPORT_MIN ?? 40) + 20) * 60_000);
     const dir = path.join(OUT, p.id);
     if (fs.existsSync(path.join(dir, 'done.json')) && !process.env.REDO) test.skip();
     fs.rmSync(dir, { recursive: true, force: true });

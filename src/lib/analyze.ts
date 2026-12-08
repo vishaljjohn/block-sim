@@ -16,7 +16,7 @@ import { detectCrop, findRadios, highlightedChoice, inkBands, union } from './cr
 
 /** bump when page processing gains new results; older cached pages are upgraded in the background */
 /** 3: the page trim no longer mistakes dark pictures (CT, x-ray) for toolbars; older trims are re-checked. */
-export const PAGE_VERSION = 3;
+export const PAGE_VERSION = 4;
 import { coverInk, detectChoices, tidyOcrWords, detectLayout, linesForSegment, matchChoiceLabel, pageLines, readingOrder, type PageLines } from './detect';
 import { ocrCanvas } from './ocr';
 import { saveExam, savePageTexts } from './store';
@@ -38,6 +38,8 @@ export interface AnalyzeResult {
   questions: Question[];
   examPatch: Partial<Exam>;
   inlineKey: ParsedKey | null;
+  /** the number printed on each question, when the page numbers are reliable and skip some (the PDF lacks an item) */
+  printed?: number[];
 }
 
 /** OCR target: ~300 DPI for paper-sized pages, capped for big screenshots. */
@@ -288,6 +290,7 @@ export async function analyzeExam(exam: Exam, doc: PdfDoc, opts: AnalyzeOptions,
 
   let questions = exam.questions;
   let inlineKey: ParsedKey | null = null;
+  let printed: number[] | undefined;
   const pls = applySectionsToPages(pages.map((p) => texts.get(p)).filter((t): t is PageText => !!t).map(toPageLines));
   if (opts.auto || opts.inlineAnswers) {
     const lay = detectLayout(pls, { inlineAnswers: opts.inlineAnswers });
@@ -308,6 +311,11 @@ export async function analyzeExam(exam: Exam, doc: PdfDoc, opts: AnalyzeOptions,
       }
     }
     if (opts.auto && enough) {
+      // a PDF that lacks an item ("37" then "39") keeps its printed numbers for matching the key: otherwise every
+      // answer after the gap would land one question early
+      const nums = lay.questions.map((d) => d.number);
+      const steady = nums.every((n, i) => i === 0 || n > nums[i - 1]) && nums.filter((n, i) => i > 0 && n === nums[i - 1] + 1).length >= (nums.length - 1) * 0.9;
+      if (steady && nums.some((n, i) => n !== i + 1) && nums[0] >= 1) printed = nums;
       questions = lay.questions.map((d, i) => {
         const q = blankQuestion(exam.id, i + 1, []);
         q.segments = d.segments.map((s) => ({ page: s.page, ...(s.rect ? { rect: s.rect } : {}) }));
@@ -361,7 +369,7 @@ export async function analyzeExam(exam: Exam, doc: PdfDoc, opts: AnalyzeOptions,
   coverInk(questions, [...texts.values()]);
   questions = applyChoices({ ...exam, questions }, texts);
   const allDone = pages.every((p) => texts.has(p));
-  return { questions, examPatch: { textStatus: allDone ? 'done' : 'partial' }, inlineKey };
+  return { questions, examPatch: { textStatus: allDone ? 'done' : 'partial' }, inlineKey, ...(printed && printed.length === questions.length ? { printed } : {}) };
 }
 
 /** Detect clickable choices for every question whose pages have text (manual corrections are kept). */
