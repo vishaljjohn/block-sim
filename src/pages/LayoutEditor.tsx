@@ -109,6 +109,8 @@ function EditBox({ api, rect, color, label, testId, onChange, onDelete, fill }: 
   const [live, setLive] = useState<Rect | null>(null);
   const start = useRef<{ g: Grip; p: { x: number; y: number }; r: Rect } | null>(null);
   const r = live ?? rect;
+  // handles and × show on the box under the pointer, focused or being dragged, so the page text stays readable
+  const hide = live ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100';
   const down = (g: Grip) => (e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -148,13 +150,14 @@ function EditBox({ api, rect, color, label, testId, onChange, onDelete, fill }: 
       onPointerMove={move}
       onPointerUp={up}
       title="Drag to move, drag a corner or edge to resize. Arrow keys nudge (Shift: more, Alt: resize)."
+      className="group"
       style={{ ...api.pos(r), outline: `${live ? 3 : 2}px solid ${color}`, background: fill ?? 'transparent', cursor: 'move', touchAction: 'none', zIndex: 2 }}
     >
       {label && <span className="pointer-events-none absolute -left-5 top-0 px-1 text-xs font-bold text-white" style={{ background: color }}>{label}</span>}
       {onDelete && (
         <button
           type="button"
-          className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full border border-white text-xs font-bold leading-none text-white"
+          className={`absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full border border-white text-xs font-bold leading-none text-white ${hide}`}
           style={{ background: color, zIndex: 3 }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
@@ -173,7 +176,7 @@ function EditBox({ api, rect, color, label, testId, onChange, onDelete, fill }: 
           onPointerDown={down(x.g)}
           onPointerMove={move}
           onPointerUp={up}
-          className="absolute rounded-sm border border-white"
+          className={`absolute rounded-sm border border-white ${hide}`}
           style={{ left: x.left, top: x.top, width: 11, height: 11, marginLeft: -5.5, marginTop: -5.5, background: color, cursor: x.cursor, touchAction: 'none' }}
         />
       ))}

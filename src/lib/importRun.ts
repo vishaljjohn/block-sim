@@ -8,6 +8,8 @@ import { analyzeExam, highlightReader, resumeBackgroundText, wordsProvider } fro
 import { closePdf, openPdf } from './pdf';
 import { saveExam, savePdf } from './store';
 import type { ParsedKey } from './keyParser';
+import { alignKeyByContent } from './keyContent';
+import { db } from '../db';
 
 export type KeySource = 'pdf' | 'same' | 'inline' | 'paste' | 'none';
 
@@ -85,6 +87,15 @@ export async function importExam(o: ImportOptions, status: (msg: string, ocr?: b
     let questions = analyzed.questions;
     if (o.keySource === 'inline' && analyzed.inlineKey) key = analyzed.inlineKey;
     if (key && key.entries.length) questions = applyKey(questions, key);
+    if (key && key.entries.length && o.keySource !== 'inline') {
+      // an answer whose explanation clearly describes the next question was read one step off: move or clear it
+      const texts = new Map((await db.pages.where('examId').equals(exam.id).toArray()).map((t) => [t.page, t]));
+      const textOf = (q: (typeof questions)[number]) =>
+        q.segments
+          .map((s) => (texts.get(s.page)?.words ?? []).filter((w) => !s.rect || (w.y + w.h / 2 >= s.rect.y && w.y + w.h / 2 <= s.rect.y + s.rect.h)).map((w) => w.t).join(' '))
+          .join(' ');
+      questions = alignKeyByContent(questions, textOf).questions;
+    }
     const final: Exam = { ...exam, ...analyzed.examPatch, questions };
     if (o.autoConfirm && keyWarnings(questions).length === 0) final.keyChecked = true;
     await saveExam(final);

@@ -110,6 +110,24 @@ describe('explanations', () => {
     expect(k.entries.map((e) => `${e.n}${e.answer}`)).toEqual(['1C', '2D', '3A']);
   });
 
+  it('a lone stray number at the top of a scrolled screenshot does not start an item', () => {
+    const k = parseKeyLines([
+      { text: 'Item 1 of 3', page: 1, top: true },
+      { text: '1. A man has a cough.', page: 1, top: true },
+      { text: 'Correct Answer: C.', page: 1 },
+      { text: 'Item 1 of 3', page: 2, top: true },
+      { text: '3', page: 2, top: true },
+      { text: 'Correct Answer: C.', page: 2 },
+      { text: 'Item 2 of 3', page: 3, top: true },
+      { text: '2. A woman has a rash.', page: 3, top: true },
+      { text: 'Correct Answer: D.', page: 3 },
+      { text: 'Item 3 of 3', page: 4, top: true },
+      { text: '3. A child has a fever.', page: 4, top: true },
+      { text: 'Correct Answer: B.', page: 4 },
+    ]);
+    expect(k.entries.map((e) => `${e.n}${e.answer}`)).toEqual(['1C', '2D', '3B']);
+  });
+
   it('answer given as choice text', () => {
     const k = parseKeyText('1. Lisinopril\n2. Right coronary artery\n3. Answer: Primary hypothyroidism');
     expect(k.entries.map((e) => e.answerText)).toEqual(['Lisinopril', 'Right coronary artery', 'Primary hypothyroidism']);
