@@ -146,10 +146,27 @@ export function markTableLabels(lines: Line[]): Line[] {
   return lines;
 }
 
+/**
+ * A screenshot's question list down the left edge (1, 2, 3 … with marks): its numbers would read as item numbers
+ * ("19 A. Aspirin" looks like "item 19: A"). Five or more bare numbers in a narrow strip at the left edge, mostly
+ * increasing downwards, are such a list: every word in that strip is dropped.
+ */
+export function dropSideList(words: Word[]): Word[] {
+  const nums = words.filter((w) => /^\d{1,3}$/.test(w.t) && w.x < 0.12).sort((a, b) => a.y - b.y);
+  if (nums.length < 5) return words;
+  const right = Math.max(...nums.map((w) => w.x + w.w));
+  const left = Math.min(...nums.map((w) => w.x));
+  if (right - left > 0.06) return words;
+  let up = 0;
+  for (let i = 1; i < nums.length; i++) if (parseInt(nums[i].t, 10) > parseInt(nums[i - 1].t, 10)) up++;
+  if (up < (nums.length - 1) * 0.7) return words;
+  return words.filter((w) => w.x + w.w > right + 0.012);
+}
+
 /** Flatten pages into parser lines, with blank lines at paragraph gaps and page furniture removed. */
 export function pagesToKeyLines(pages: { page: number; words: Word[] }[]): KeyLine[] {
   const perPage = pages.map((p) => {
-    const lines = buildLines(p.words);
+    const lines = buildLines(dropSideList(p.words));
     const out: (KeyLine & { text: string })[] = [];
     lines.forEach((l, i) => {
       const prev = lines[i - 1];

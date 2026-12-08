@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchPair, parseKeyLines, parseKeyText, resolveAnswerText, stripRepeatedLines, cleanExplanation, answerByElimination, ITEM_OF_RE } from '../../src/lib/keyParser';
+import { matchPair, parseKeyLines, parseKeyText, resolveAnswerText, stripRepeatedLines, cleanExplanation, answerByElimination, ITEM_OF_RE, hintNumber } from '../../src/lib/keyParser';
 
 const answers = (t: string) => parseKeyText(t).entries.map((e) => `${e.n}${e.answer}`).join(' ');
 
@@ -278,5 +278,14 @@ describe('screenshot keys with bad OCR', () => {
     expect(k.entries.map((e) => `${e.n}${e.answer}`).join(' ')).toBe('1B 2E 3A 4C 5D');
     expect(k.entries[0].explanation).not.toContain('Lost');
     expect(k.entries[1].explanation).toContain('Lost');
+  });
+});
+
+describe('more OCR damage in item headers', () => {
+  it('lost spaces and a doubled o', () => {
+    expect(ITEM_OF_RE.exec('item250f50 Mark')?.[1]).toBe('25');
+    expect(ITEM_OF_RE.exec('tem6of50 Vv Mark')?.[1]).toBe('6');
+    const m = ITEM_OF_RE.exec('item20of50')!;
+    expect(hintNumber(m, (n) => n === 2)).toBe(2);
   });
 });
