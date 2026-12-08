@@ -255,6 +255,16 @@ export function detectCrop(px: Pixels, words: Word[] = []): Rect {
   const padY = 0.02;
   r = { x: r.x - padX, y: r.y - padY, w: r.w + 2 * padX, h: r.h + 2 * padY };
   r = intersect(r, band);
+  // paragraphs of text left outside (a dark picture or table split the page into two bands): toolbars hold a few
+  // words, so many words outside means the band is wrong; take them back in
+  const outside = words.filter((w) => {
+    const cy = w.y + w.h / 2;
+    return cy < r.y || cy > r.y + r.h;
+  });
+  if (outside.length >= 40 && outside.length >= words.length * 0.25) {
+    for (const w of outside) r = union(r, w);
+    r = intersect({ x: r.x - padX, y: r.y - padY, w: r.w + 2 * padX, h: r.h + 2 * padY }, { x: 0, y: 0, w: 1, h: 1 });
+  }
   // nothing worth cropping: keep the full page
   if (r.w > 0.96 && r.h > 0.96) return { x: 0, y: 0, w: 1, h: 1 };
   return r;

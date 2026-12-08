@@ -152,7 +152,12 @@ export function markTableLabels(lines: Line[]): Line[] {
  * increasing downwards, are such a list: every word in that strip is dropped.
  */
 export function dropSideList(words: Word[]): Word[] {
-  const nums = words.filter((w) => /^\d{1,3}$/.test(w.t) && w.x < 0.12).sort((a, b) => a.y - b.y);
+  const all = words.filter((w) => /^\d{1,3}$/.test(w.t) && w.x < 0.12);
+  if (all.length < 5) return words;
+  // the list is one tight column: other small numbers near the left edge (a date, "Item 7 of 40") are not part of it
+  const xs = all.map((w) => w.x).sort((a, b) => a - b);
+  const mid = xs[Math.floor(xs.length / 2)];
+  const nums = all.filter((w) => Math.abs(w.x - mid) <= 0.012).sort((a, b) => a.y - b.y);
   if (nums.length < 5) return words;
   const right = Math.max(...nums.map((w) => w.x + w.w));
   const left = Math.min(...nums.map((w) => w.x));

@@ -36,7 +36,7 @@ export interface ParsedKey {
 const DASH = '\\-–—';
 const PAIR_RE = new RegExp(`^(?:Q(?:uestion)?\\.?\\s*|#\\s*)?(\\d{1,3})\\s*(?:[.):=|]|[${DASH}]|\\s)\\s*(?:(?:correct\\s*)?(?:answer|ans)\\.?\\s*(?:is)?\\s*[:=${DASH}]?\\s*)?\\(?([A-Za-z])\\)?(.*)$`, 'i');
 // up to 3 stray symbols before the number (✓/✗ marks and icons read as "~", ")(", "»")
-const STEM_RE = /^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?|[VvXxYy¥4]{1,2}(?=\s?\d{1,2}\s?\.))\s*(?=\d))?(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*(?:[.):](?![\d,])|\s[-–—]\s)\s*(.*)$/i; // "36.9°C" is a number, not item 36
+const STEM_RE = /^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?|[VvXxYy¥]{1,2}(?=\s?\d{1,2}\s?\.)|4(?=\s\d{1,2}\s?\.))\s*(?=\d))?(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*(?:[.):](?![\d,])|\s[-–—]\s)\s*(.*)$/i; // "36.9°C" is a number, not item 36
 const BARE_NUM_RE = /^(?:Q(?:uestion)?\.?\s*|#\s*)?(\d{1,3})\s*[.):]?$/i;
 export const ANSWER_RE = new RegExp(
   `^(?:\\S{1,3}\\s+(?=correct\\s*answer))?[•*\\-\\s]*(?:the\\s+)?(?:correct\\s*answers?|right\\s*answer|correct\\s*choice|correct\\s*response|answer|ans|key)\\.?\\s*(?:is|was)?\\s*[:=${DASH}]?\\s*\\(?([A-Za-z])\\)?(?=$|[\\s.,;:)${DASH}])\\s*[.):,;${DASH}]?\\s*(.*)$`,
@@ -63,7 +63,11 @@ function stripLead(s: string): string {
 /** Match "12. C", "12) C", "12-C", "12: C", "12 C", "Q12 C", "12. Answer: C", with what follows in `rest`. */
 export function matchPair(text: string): PairMatch | null {
   const m = PAIR_RE.exec(text);
-  if (!m) return null;
+  if (!m) {
+    // "12C" alone on a line: number and letter written together
+    const g = /^(\d{1,3})([A-J])\s*[.)]?\s*$/.exec(text.trim());
+    return g ? { n: parseInt(g[1], 10), letter: g[2], rest: '' } : null;
+  }
   const n = parseInt(m[1], 10);
   const letter = m[2];
   const rest = m[3];
@@ -121,6 +125,8 @@ interface Work {
   buf: string[];
   conf: number;
   stem: boolean;
+  /** the stem line was a cut-off preview ("3. A man comes to the physician because…"): the next line is the answer */
+  preview?: boolean;
 }
 
 export interface ParseOptions {
@@ -315,9 +321,22 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
 
   for (const line of lines) {
     let text = line.text.replace(/\s+/g, ' ').trim();
+    // review screens mark the right choice with a check-mark icon (icon font, private-use character) before its letter;
+    // a number from the question list in the side bar may come first
+    text = text.replace(/^(?:\d{1,3}\s+)?[\uf00c\u2714\u2713]\s*\(?([A-Z])[.)]\s*/, 'Correct Answer: $1. ');
     if (text === '') {
       if (cur) (cur as Work).buf.push('');
       continue;
+    }
+    if (cur && (cur as Work).preview) {
+      const w = cur as Work;
+      w.preview = false;
+      if (!w.answer && !w.answerText && !STEM_RE.test(text) && text.length <= 120) {
+        w.answerText = text.replace(/[.\s]+$/, '');
+        w.stem = false;
+        w.buf = [];
+        continue;
+      }
     }
     const hint = ITEM_OF_RE.exec(text);
     if (hint) {
@@ -366,7 +385,9 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
       const n = parseInt(s[1], 10);
       // a lone number ("3") is often OCR noise from a scrolled screenshot: only the exact next number counts
       const bareOk = !!stem || n === expected() || n === pendingHint;
-      if (!pairMode && bareOk && accept(n, line)) {
+      // "12. A man comes to the physician because…" (a cut-off preview) is clearly an item even after a gap
+      const preview = !!stem && /(?:…|\.\.\.)\s*$/.test(text) && done.length > 0 && n > expected() && n <= expected() + 3 && !seen.has(n);
+      if (!pairMode && bareOk && (accept(n, line) || preview)) {
         if (pairMode == null) pairMode = false;
         const w = open(n, '', line, true);
         const rest = (s[2] ?? '').trim();
@@ -382,7 +403,10 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
           w.answer = a[1].toUpperCase();
           w.stem = false;
           if (a[2]) w.buf.push(a[2]);
-        } else if (rest) w.buf.push(rest);
+        } else if (rest) {
+          w.buf.push(rest);
+          if (/(?:…|\.\.\.)\s*$/.test(rest)) w.preview = true;
+        }
         continue;
       }
     }

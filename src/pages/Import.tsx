@@ -176,7 +176,7 @@ export function ImportPage() {
       <div className="seg mb-3" role="tablist" aria-label="Where the questions are">
         {(
           [
-            ['pdf', 'PDF file'],
+            ['pdf', 'PDF or PowerPoint'],
             ['doc', 'Word or text file'],
             ['paste', 'Paste text'],
           ] as const

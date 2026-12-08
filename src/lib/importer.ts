@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION, STORAGE_PREFIX } from '../config';
+import { applySections } from './sections';
 import { uid } from '../db';
 import type { Exam, Question, Word } from '../types';
 import { explanationAfterChoices, parseKeyLines, parseKeyText, resolveAnswerText, type KeyEntry, type ParsedKey } from './keyParser';
@@ -126,7 +127,7 @@ export async function readKeyFromPdf(doc: PdfDoc, fromPage: number, toPage: numb
   try {
     if (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_PREFIX + 'debug')) (globalThis as { __keyPages?: unknown }).__keyPages = pages;
   } catch { /* no storage */ }
-  const key = parseKeyLines(pagesToKeyLines(pages));
+  const key = parseKeyLines(applySections(pagesToKeyLines(pages)));
   // entries with no answer letter: the key may mark the answer by highlighting the choice
   if (highlight) {
     const byPage = new Map(pages.map((p) => [p.page, p.words]));

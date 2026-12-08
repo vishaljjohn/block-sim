@@ -73,6 +73,10 @@ const QA: { q: string; a: ReactNode }[] = [
     ),
   },
   {
+    q: 'Can I use a PowerPoint file?',
+    a: <p>Yes, a .pptx file: choose it where you would choose the question PDF. Each slide becomes one page with its pictures and text, and the rest of the import works as for a PDF. Charts, drawn shapes and animations are not shown. Old .ppt files: open them in PowerPoint and save as .pptx first.</p>,
+  },
+  {
     q: 'My PDF has the answer and explanation after every question',
     a: <p>Choose <b>After each question</b> as the answer key when importing. It works with an “Answer: C” line, and also with explanations that repeat the answer choices with the right one shaded. The explanation is hidden while you take the test and shown in review. Very long PDFs (hundreds of pages, or PDFs whose text has to be read from the page images) can take 10–15 minutes to import once; check the few answers left blank on the answer-key screen.</p>,
   },

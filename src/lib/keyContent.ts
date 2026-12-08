@@ -75,7 +75,8 @@ export function alignKeyByContent(questions: Question[], textOf: (q: Question) =
       const src = questions[from.find((i) => i !== k) ?? k];
       if (src === q) return q;
       moved++;
-      return { ...q, answer: src.answer, explanation: src.explanation, keyConfidence: Math.min(src.keyConfidence ?? 1, 0.6), choiceCount: Math.max(q.choiceCount, src.answer.charCodeAt(0) - 64) };
+      // below 0.6: the answer key check lists it for review
+      return { ...q, answer: src.answer, explanation: src.explanation, keyConfidence: Math.min(src.keyConfidence ?? 1, 0.5), choiceCount: Math.max(q.choiceCount, src.answer.charCodeAt(0) - 64) };
     }
     cleared++;
     return { ...q, answer: '', explanation: '', keyConfidence: 0 };

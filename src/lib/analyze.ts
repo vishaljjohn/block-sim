@@ -4,6 +4,7 @@
  * Nothing here ever blocks starting an exam: background work updates the exam as pages finish.
  */
 import { db } from '../db';
+import { applySectionsToPages } from './sections';
 import type { Exam, PageText, Question, Rect, Word } from '../types';
 import type { ParsedKey } from './keyParser';
 import { resolveAnswerText } from './keyParser';
@@ -287,7 +288,7 @@ export async function analyzeExam(exam: Exam, doc: PdfDoc, opts: AnalyzeOptions,
 
   let questions = exam.questions;
   let inlineKey: ParsedKey | null = null;
-  const pls = pages.map((p) => texts.get(p)).filter((t): t is PageText => !!t).map(toPageLines);
+  const pls = applySectionsToPages(pages.map((p) => texts.get(p)).filter((t): t is PageText => !!t).map(toPageLines));
   if (opts.auto || opts.inlineAnswers) {
     const lay = detectLayout(pls, { inlineAnswers: opts.inlineAnswers });
     // a long run of numbers in order (5, 6, 7…) is convincing even when each question spans several pages
@@ -500,7 +501,7 @@ export async function redetectChoices(exam: Exam): Promise<Exam> {
 /** Re-run the automatic layout from cached page text (the "adjust splits" screen's reset button). */
 export async function redetectLayout(exam: Exam, inlineAnswers = false): Promise<Question[] | null> {
   const texts = (await db.pages.where('examId').equals(exam.id).toArray()).sort((a, b) => a.page - b.page);
-  const lay = detectLayout(texts.map(toPageLines), { inlineAnswers });
+  const lay = detectLayout(applySectionsToPages(texts.map(toPageLines)), { inlineAnswers });
   if (lay.questions.length < 2) return null;
   const old = new Map(exam.questions.map((q) => [q.number, q]));
   const qs = lay.questions.map((d, i) => {
