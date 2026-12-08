@@ -69,7 +69,7 @@ for (const p of pairs()) {
       await page.getByTestId('key-file').setInputFiles(p.a);
     } else await page.getByTestId('src-none').check();
     await page.getByTestId('import-go').click();
-    await expect(page.getByTestId('key-check')).toBeVisible({ timeout: 40 * 60_000 });
+    await expect(page.getByTestId('key-check')).toBeVisible({ timeout: Number(process.env.IMPORT_MIN ?? 40) * 60_000 });
     const importSec = Math.round((Date.now() - t0) / 1000);
     await shot(page, path.join(dir, 'keycheck.jpg'));
     // let the background reading (pictures, radios) finish before taking the dump

@@ -15,7 +15,7 @@ export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const RADIO = '(?:[^\\w\\s]{0,2}[O0oQ©®○◯●◉◎@¤][^\\w\\s]{0,2}\\s*(?=\\(?[A-Za-z]\\s?[.)])|[CDGU](?=[A-Z][.)]\\s)|[^\\w\\s]{1,3}\\s*|[(\\[]\\s*[)\\]]\\s*)?';
 // OCR sometimes reads the period after the letter as a comma ("A, Aspirin")
 const CHOICE_RE = new RegExp(`^${RADIO}(?:\\(([A-Za-z0])\\)|([A-Za-z0])\\s?[.):]|([A-Z]),(?=\\s))(?:\\s+|$)(.*)$`);
-const START_RES = [/^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s*(?=\d))?(?:Q(?:uestion)?\s*#?\s*)?(\d{1,3})\s*(?:[.):]|,(?=\s+[A-Z]))\s*(\S.*)?$/i, /^Question\s*#?\s*(\d{1,3})\b(.*)$/i, /^Q\s*(\d{1,3})\b(.*)$/];
+const START_RES = [/^(?:(?:[^\w\s]{1,3}|[^\w\s]?[IlXx|✓✗][^\w\s]?)\s*(?=\d))?(?:Q(?:uestion)?\s*#?\s*)?(\d{1,3})\s*(?:[.):]|,(?=\s+[A-Z]))\s*(\S.*)?$/i, /^Question\s*#?\s*(\d{1,3})\b(.*)$/i, /^Q\s*(\d{1,3})\b(.*)$/, /^(?:Case|Item|Problem)\s*#?\s*(\d{1,3})\s*(?:\([^)]{0,20}\))?\s*[:.)]\s*(\S.*)?$/i];
 
 export function matchChoiceLabel(text: string): { letter: string; rest: string } | null {
   const m = CHOICE_RE.exec(text.trim());
