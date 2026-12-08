@@ -1,13 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import type { HighlightColor, Rect } from '../types';
 import { addWordRange, removeHighlight, wordsBetween } from '../lib/highlights';
-import { buildTextView, type TextViewModel } from '../lib/textView';
+import { buildTextView, type TextViewModel, type TextWord } from '../lib/textView';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_RGBA, HIGHLIGHT_SWATCH, useDisplay } from '../lib/display';
 import { uid } from '../db';
 import { PageView } from './PageView';
 import { ImageZoom } from './ImageZoom';
 import { QuestionView, type QuestionViewProps } from './QuestionView';
-import { usePagesFigures } from './figures';
+import { usePagesInfo } from './figures';
+
+/** a token that belongs to the word before it: punctuation on its own, or a superscript character */
+const GLUE = /^([.,;:!?)\]]+|[²³¹⁰⁴-⁹⁺⁻]+[.,;:)]?)$/;
 
 /** Per-question choice made with "Show original page" / "Show as text"; kept for this visit only. */
 const override = new Map<string, 'image' | 'text'>();
@@ -21,8 +24,8 @@ export function QuestionDisplay(p: QuestionViewProps) {
   const { exam, question, texts, doc } = p;
   const [, bump] = useState(0);
   const pages = useMemo(() => [...new Set(question.segments.map((s) => s.page))], [question.segments]);
-  const figures = usePagesFigures(exam.id, doc, pages, texts);
-  const res = useMemo(() => (display.questionView === 'text' && figures ? buildTextView(exam, question, texts, figures) : null), [display.questionView, figures, exam, question, texts]);
+  const info = usePagesInfo(exam.id, doc, pages, texts);
+  const res = useMemo(() => (display.questionView === 'text' && info ? buildTextView(exam, question, texts, info.figures, info) : null), [display.questionView, info, exam, question, texts]);
   if (display.questionView !== 'text') return <QuestionView {...p} />;
   const want = override.get(question.id) ?? 'text';
   const set = (v: 'image' | 'text') => {
@@ -137,7 +140,9 @@ export function TextQuestionView(p: QuestionViewProps & { model: TextViewModel }
       }
     : {};
 
-  const renderWord = (page: number, i: number, t: string, next: number | null) => {
+  const renderWord = (page: number, w: TextWord, nw: TextWord | null) => {
+    const { i, t } = w;
+    const next = nw ? nw.i : null;
     const mk = marks.get(page)?.get(i);
     const nk = next != null ? marks.get(page)?.get(next) : undefined;
     const inLive = live?.page === page && live.set.has(i);
@@ -167,9 +172,10 @@ export function TextQuestionView(p: QuestionViewProps & { model: TextViewModel }
     return (
       <span key={i}>
         <span data-w={i} data-p={page}>
-          {inner}
+          {w.sup ? <sup>{inner}</sup> : inner}
         </span>
-        {next != null && (joined ? <span style={{ background: inLive ? liveBg : HIGHLIGHT_RGBA[mk!.color] }}> </span> : ' ')}
+        {/* no space before a superscript or a lone punctuation mark the text layer split off ("cm ² .") */}
+        {next != null && !nw!.sup && !GLUE.test(nw!.t) && (joined ? <span style={{ background: inLive ? liveBg : HIGHLIGHT_RGBA[mk!.color] }}> </span> : ' ')}
       </span>
     );
   };
@@ -180,7 +186,7 @@ export function TextQuestionView(p: QuestionViewProps & { model: TextViewModel }
         {model.blocks.map((b, k) =>
           b.kind === 'para' ? (
             <p key={k} className="mb-3">
-              {b.words.map((w, j) => renderWord(b.page, w.i, w.t, j < b.words.length - 1 ? b.words[j + 1].i : null))}
+              {b.words.map((w, j) => renderWord(b.page, w, j < b.words.length - 1 ? b.words[j + 1] : null))}
             </p>
           ) : (
             <figure key={k} className="relative mb-3" data-testid="text-figure" onPointerDown={(e) => e.stopPropagation()}>

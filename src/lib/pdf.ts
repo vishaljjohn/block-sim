@@ -3,7 +3,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { Word } from '../types';
 import { db } from '../db';
-import { hasRealText, itemsToWords } from './pdfWords';
+import { drawsInvisibleText, hasRealText, itemsToWords } from './pdfWords';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const VENDOR = import.meta.env.BASE_URL + 'vendor/pdfjs/';
@@ -138,6 +138,16 @@ export async function pageHasImage(page: PDFPageProxy): Promise<boolean> {
     const ops = await page.getOperatorList();
     const img = new Set([pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject, pdfjs.OPS.paintImageXObjectRepeat]);
     return ops.fnArray.some((f) => img.has(f));
+  } catch {
+    return false;
+  }
+}
+
+/** Is the page's text layer a hidden OCR layer (invisible text over a scan)? */
+export async function pageHasHiddenText(page: PDFPageProxy): Promise<boolean> {
+  try {
+    const ops = await page.getOperatorList();
+    return drawsInvisibleText(ops.fnArray, ops.argsArray, pdfjs.OPS.setTextRenderingMode);
   } catch {
     return false;
   }

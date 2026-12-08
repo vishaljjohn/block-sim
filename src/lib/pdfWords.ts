@@ -68,3 +68,11 @@ export function mergeWords(pdf: Word[], ocr: Word[]): Word[] {
   };
   return [...pdf, ...ocr.filter((o) => !covered(o))];
 }
+
+/**
+ * Does a page draw text invisibly (render mode 3 or 7)? That is a hidden OCR layer a scanner app put over a page
+ * image: it reads like real PDF text but carries the scan's misreads. Pure (pass pdf.js's operator list).
+ */
+export function drawsInvisibleText(fnArray: number[], argsArray: unknown[][], setTextRenderingMode: number): boolean {
+  return fnArray.some((f, i) => f === setTextRenderingMode && (argsArray[i]?.[0] === 3 || argsArray[i]?.[0] === 7));
+}
