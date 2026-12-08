@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySections, applySectionsToPages, sectionPlan } from '../../src/lib/sections';
+import { applySections, applySectionsToPages, sectionPlan, shiftLine } from '../../src/lib/sections';
 import { parseKeyLines } from '../../src/lib/keyParser';
 
 // a made-up 3-section file, 10 items per section, one page per item
@@ -39,6 +39,10 @@ describe('files whose numbering restarts in each section', () => {
     const pls = applySectionsToPages(pages().map((p) => ({ page: p.page, header: p.text.split('\n')[0], lines: [{ text: p.text.split('\n')[1] }] })));
     expect(pls[12].header).toBe('Exam Section 2: Item 13 of 30');
     expect(pls[12].lines[0].text).toBe('13. A patient has symptom 2-3.');
+    // a choice "B)" read as "8)" on item 7's page is not taken for question 8
+    const plan = sectionPlan(pages())!;
+    expect(shiftLine('8) A choice misread', 10, plan, 7)).toBe('8) A choice misread');
+    expect(shiftLine('8. The next question', 10, plan, 7)).toBe('18. The next question');
   });
 
   it('blocks with no section named: "Item N of M" starts again, or the question numbers do', () => {

@@ -25,6 +25,8 @@ export interface KeyEntry {
   conf: number;
   /** how many choices the question has, when the key itself shows its choice list */
   choices?: number;
+  /** the opening words of the question, when the key repeats them ("12. A 40-year-old man comes…") */
+  stem?: string;
 }
 
 export interface ParsedKey {
@@ -127,6 +129,7 @@ interface Work {
   stem: boolean;
   /** the stem line was a cut-off preview ("3. A man comes to the physician because…"): the next line is the answer */
   preview?: boolean;
+  previewText?: string;
 }
 
 export interface ParseOptions {
@@ -324,6 +327,8 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
     // review screens mark the right choice with a check-mark icon (icon font, private-use character) before its letter;
     // a number from the question list in the side bar may come first
     text = text.replace(/^(?:\d{1,3}\s+)?[\uf00c\u2714\u2713]\s*\(?([A-Z])[.)]\s*/, 'Correct Answer: $1. ');
+    // OCR reads the letter I as "|", "l" or "1"
+    text = text.replace(/^([Cc]orrect\s+[Aa]nswer\s*[:;]?\s*)[|l1](?=\s*[.)]?\s*$)/, '$1I');
     if (text === '') {
       if (cur) (cur as Work).buf.push('');
       continue;
@@ -405,7 +410,10 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
           if (a[2]) w.buf.push(a[2]);
         } else if (rest) {
           w.buf.push(rest);
-          if (/(?:…|\.\.\.)\s*$/.test(rest)) w.preview = true;
+          if (/(?:…|\.\.\.)\s*$/.test(rest)) {
+            w.preview = true;
+            w.previewText = rest.replace(/(?:…|\.\.\.)\s*$/, '');
+          }
         }
         continue;
       }
@@ -450,6 +458,7 @@ function runNumbered(lines: KeyLine[], startAt: number, forceStem: boolean): Par
       const e: KeyEntry = { n: w.n, answer: w.answer, explanation, conf: w.conf };
       if (w.page != null) e.page = w.page;
       if (!w.answer) e.raw = w.buf;
+      if (w.previewText) e.stem = w.previewText;
       if (w.answerText) e.answerText = w.answerText;
       else if (!w.answer && w.stem && explanation && explanation.length <= 90 && !explanation.includes('\n')) {
         // "12. Lisinopril": answer given as choice text

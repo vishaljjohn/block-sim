@@ -100,7 +100,8 @@ function pageItems(pages: { page: number; text: string }[], per: number): Map<nu
 
 /**
  * One line's numbers moved into the whole-file count. A number at the start of a line is shifted only when it is the
- * item the page's header names (or the next one): a numbered list inside an explanation keeps its numbers.
+ * item the page's header names (or the next one, written "8." not "8)": OCR reads a choice "B)" as "8)"): a numbered
+ * list inside an explanation keeps its numbers.
  */
 export function shiftLine(text: string, off: number, plan: SectionPlan, item = 0): string {
   if (!off) {
@@ -108,7 +109,7 @@ export function shiftLine(text: string, off: number, plan: SectionPlan, item = 0
     return text.replace(ITEM_RE, (all, a, n, b, m) => (Number(m) === plan.per ? `${a}${n}${b}${plan.total}` : all));
   }
   let t = text.replace(ITEM_RE, (all, a, n, b, m) => (Number(m) === plan.per && Number(n) <= plan.per ? `${a}${Number(n) + off}${b}${plan.total}` : all));
-  t = t.replace(START_RE, (all, a, n, b) => (Number(n) >= 1 && Number(n) <= plan.per && (!item || Number(n) === item || Number(n) === item + 1) ? `${a}${Number(n) + off}${b}` : all));
+  t = t.replace(START_RE, (all, a, n, b) => (Number(n) >= 1 && Number(n) <= plan.per && (!item || Number(n) === item || (Number(n) === item + 1 && !b.includes(')'))) ? `${a}${Number(n) + off}${b}` : all));
   return t;
 }
 

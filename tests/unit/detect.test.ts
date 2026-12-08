@@ -202,6 +202,17 @@ describe('auto-crop', () => {
     expect(r.x + r.w).toBeGreaterThan(170 / 200);
     expect(r.y + r.h).toBeGreaterThan(95 / 150);
   });
+  it('a pale picture (no dark pixels) beside and below the text stays in the area', () => {
+    const W = 200;
+    const H = 200;
+    const data = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 30; y < 90; y += 6) for (let x = 20; x < 110; x++) data.set([20, 20, 20, 255], ((y + (x % 3 === 0 ? 1 : 0)) * W + x) * 4);
+    // pale pink spots from y 30 to 150, x 120 to 180
+    for (let y = 30; y < 150; y++) for (let x = 120; x < 180; x++) if ((x >> 2) % 2 === (y >> 2) % 2) data.set([235, 200, 205, 255], (y * W + x) * 4);
+    const r = detectCrop({ data, width: W, height: H });
+    expect(r.y + r.h).toBeGreaterThan(148 / H);
+    expect(r.x + r.w).toBeGreaterThan(178 / W);
+  });
   it('a plain page with text everywhere keeps the full page', () => {
     const W = 50;
     const H = 50;

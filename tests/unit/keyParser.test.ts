@@ -274,6 +274,9 @@ describe('screenshot keys with bad OCR', () => {
     expect(answerByElimination('Incorrect Answers: B, C, D, and E.')).toBe('A');
     expect(answerByElimination('Incorrect Answers: A, C, E, and F.')).toBe('');
   });
+  it('the letter I read as "|" after "Correct Answer", while a real L stays', () => {
+    expect(answers('1. A child has a rash.\nCorrect Answer: |.\n2. A man has a cough.\nCorrect Answer: L.')).toBe('1I 2L');
+  });
   it('a check mark read as letters before the number', () => {
     const lines = [
       ...L(1, '1. An invented stem about a made-up patient?', 'Correct Answer: B.', expl('First')),
