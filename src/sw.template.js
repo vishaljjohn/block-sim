@@ -2,8 +2,8 @@
 const BASE = "__BASE__";
 const BUILD_ID = "__BUILD_ID__";
 const FILES = "__FILES__";
-// cache names kept from the first version, so old caches are cleaned up on update
-const PREFIX = 'blocksim-stable-';
+// cache names kept from the first version, so old caches are cleaned up on update ('blocksim-preview-' for a preview)
+const PREFIX = "__CACHE_PREFIX__";
 const CACHE = PREFIX + BUILD_ID;
 
 function inScope(url) {
@@ -11,6 +11,8 @@ function inScope(url) {
   if (!url.pathname.startsWith(BASE)) return false;
   // the retired beta link has its own small page that sends people here
   if (url.pathname.startsWith(BASE + 'beta/')) return false;
+  // a preview build lives in its own folder with its own service worker
+  if (url.pathname.startsWith(BASE + 'text-view/')) return false;
   return true;
 }
 

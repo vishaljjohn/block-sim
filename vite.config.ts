@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const base = '/block-sim/';
+/** The live app. A preview build (BASE_PATH=/block-sim/text-view/) is served from a folder inside it. */
+const LIVE = '/block-sim/';
+const base = process.env.BASE_PATH ?? LIVE;
+const isPreview = base !== LIVE;
 const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
 function walk(dir: string, out: string[] = [], root = dir): string[] {
@@ -26,7 +29,7 @@ function serviceWorker(): Plugin {
       outDir = path.resolve(c.root, c.build.outDir);
     },
     closeBundle() {
-      const files = walk(outDir).filter((f) => f !== 'sw.js' && !f.startsWith('beta/') && !f.endsWith('.map'));
+      const files = walk(outDir).filter((f) => f !== 'sw.js' && !f.startsWith('beta/') && !f.startsWith('text-view/') && !f.endsWith('.map'));
       const hash = crypto.createHash('sha1');
       for (const f of files.sort()) {
         hash.update(f);
@@ -37,8 +40,11 @@ function serviceWorker(): Plugin {
       const sw = tpl
         .replace('"__BASE__"', JSON.stringify(base))
         .replace('"__BUILD_ID__"', JSON.stringify(buildId))
-        .replace('"__FILES__"', JSON.stringify(files));
+        .replace('"__FILES__"', JSON.stringify(files))
+        // a preview keeps its own offline copy: each version deletes older caches with its own prefix only
+        .replace('"__CACHE_PREFIX__"', JSON.stringify(isPreview ? 'blocksim-preview-' : 'blocksim-stable-'));
       fs.writeFileSync(path.join(outDir, 'sw.js'), sw);
+      if (isPreview) return;
       // the old beta link (/block-sim/beta/) is retired: a page that sends people to the app, and a service worker
       // that replaces the old beta one, clears its offline copy and unregisters itself
       fs.mkdirSync(path.join(outDir, 'beta'), { recursive: true });

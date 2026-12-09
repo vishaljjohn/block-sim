@@ -127,7 +127,7 @@ export interface Display {
   questionView: 'image' | 'text';
 }
 
-export const DEFAULT_DISPLAY: Display = { theme: 'light', size: 'M', bold: false, layout: 'board', highlightMode: 'quick', highlightColor: 'yellow', questionView: 'image' };
+export const DEFAULT_DISPLAY: Display = { theme: 'light', size: 'M', bold: false, layout: 'board', highlightMode: 'quick', highlightColor: 'yellow', questionView: import.meta.env?.VITE_QUESTION_VIEW === 'text' ? 'text' : 'image' };
 
 export interface AnswerChange {
   t: number;

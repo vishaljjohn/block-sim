@@ -33,6 +33,10 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npx playwright test --project=chromium
+      - name: Text view preview (/block-sim/text-view/, same code with text view on by default)
+        run: |
+          BASE_PATH=/block-sim/text-view/ VITE_QUESTION_VIEW=text npx vite build --outDir dist-preview
+          cp -r dist-preview dist/text-view
       - name: Prepare site
         run: touch dist/.nojekyll
       - uses: actions/upload-pages-artifact@v4
